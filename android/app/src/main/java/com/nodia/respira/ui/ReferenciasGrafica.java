@@ -32,7 +32,7 @@ public final class ReferenciasGrafica {
         public final String[] lineas;
         public final boolean pico;
 
-        private Referencia(Serie serie, String id, boolean pico, long... instantes) {
+        private Referencia(VentanaGrafica ventana, String id, boolean pico, long... instantes) {
             this.id = id;
             this.pico = pico;
             this.instantes = instantes;
@@ -40,7 +40,7 @@ public final class ReferenciasGrafica {
             lineas = new String[instantes.length + 1];
             lineas[0] = id;
             for (int i = 0; i < instantes.length; i++) {
-                posiciones[i] = serie.posicionTemporal(instantes[i]);
+                posiciones[i] = ventana.posicion(instantes[i]);
                 lineas[i + 1] = (instantes.length == 2 ? (i == 0 ? "↦ " : "↤ ") : "") + hora(instantes[i]);
             }
         }
@@ -49,24 +49,28 @@ public final class ReferenciasGrafica {
     }
 
     public static List<Referencia> eventos(Serie serie, double ancho, double distanciaAgrupar) {
+        return eventos(serie, VentanaGrafica.completa(serie), ancho, distanciaAgrupar);
+    }
+
+    public static List<Referencia> eventos(Serie serie, VentanaGrafica ventana, double ancho, double distanciaAgrupar) {
         List<Referencia> salida = new ArrayList<>();
-        if (!serie.tieneIntervalo() || ancho <= 0) return salida;
+        if (ventana == null || ancho <= 0) return salida;
         for (int i = 0; i < serie.alertas.size(); i++) {
             Serie.Evento a = serie.alertas.get(i);
-            if (a.desde >= a.hasta || a.hasta <= serie.desde || a.desde >= serie.hasta) continue;
+            if (!ventana.intersecta(a.desde, a.hasta)) continue;
             String id = "A" + (i + 1);
-            boolean inicioVisible = a.desde >= serie.desde;
-            boolean finVisible = a.hasta <= serie.hasta;
+            boolean inicioVisible = ventana.contiene(a.desde);
+            boolean finVisible = ventana.contiene(a.hasta);
             if (inicioVisible && finVisible
-                    && (serie.posicionTemporal(a.hasta) - serie.posicionTemporal(a.desde)) * ancho <= distanciaAgrupar) {
-                salida.add(new Referencia(serie, id + " inicio–fin", false, a.desde, a.hasta));
+                    && (ventana.posicion(a.hasta) - ventana.posicion(a.desde)) * ancho <= distanciaAgrupar) {
+                salida.add(new Referencia(ventana, id + " inicio–fin", false, a.desde, a.hasta));
             } else {
-                if (inicioVisible) salida.add(new Referencia(serie, id + " inicio", false, a.desde));
-                if (finVisible) salida.add(new Referencia(serie, id + " fin", false, a.hasta));
+                if (inicioVisible) salida.add(new Referencia(ventana, id + " inicio", false, a.desde));
+                if (finVisible) salida.add(new Referencia(ventana, id + " fin", false, a.hasta));
             }
         }
-        for (GraficaHistorica.Pico p : GraficaHistorica.picos(serie)) {
-            salida.add(new Referencia(serie, p.etiqueta, true, p.evento.desde));
+        for (GraficaHistorica.Pico p : GraficaHistorica.picos(serie, ventana)) {
+            salida.add(new Referencia(ventana, p.etiqueta, true, p.evento.desde));
         }
         salida.sort(Comparator.comparingLong(r -> r.instantes[0]));
         return salida;
@@ -132,9 +136,14 @@ public final class ReferenciasGrafica {
 
     public static List<RotuloPico> rotulosPicos(Serie serie, double ancho, double alto,
                                                 double min, double max, double cajaAncho, double cajaAlto, double espacio) {
+        return rotulosPicos(serie, VentanaGrafica.completa(serie), ancho, alto, min, max, cajaAncho, cajaAlto, espacio);
+    }
+
+    public static List<RotuloPico> rotulosPicos(Serie serie, VentanaGrafica ventana, double ancho, double alto,
+                                                double min, double max, double cajaAncho, double cajaAlto, double espacio) {
         List<RotuloPico> salida = new ArrayList<>();
-        if (!serie.tieneIntervalo() || ancho < cajaAncho || alto < cajaAlto || max <= min) return salida;
-        List<GraficaHistorica.Pico> picos = GraficaHistorica.picosPorTiempo(serie);
+        if (ventana == null || ancho < cajaAncho || alto < cajaAlto || max <= min) return salida;
+        List<GraficaHistorica.Pico> picos = GraficaHistorica.picosPorTiempo(serie, ventana);
         for (GraficaHistorica.Pico pico : picos) {
             double x = pico.posicion * ancho;
             double y = (max - pico.evento.valor) / (max - min) * alto;

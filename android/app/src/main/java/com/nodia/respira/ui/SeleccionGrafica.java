@@ -76,40 +76,47 @@ public final class SeleccionGrafica {
     /** Coordenadas locales del área trazada, iguales a las usadas por Canvas. */
     public static List<SeleccionGrafica> candidatos(Serie serie, Magnitud magnitud,
             double x, double y, double ancho, double alto, double radio) {
+        return candidatos(serie, magnitud, VentanaGrafica.completa(serie), x, y, ancho, alto, radio);
+    }
+
+    public static List<SeleccionGrafica> candidatos(Serie serie, Magnitud magnitud, VentanaGrafica ventana,
+            double x, double y, double ancho, double alto, double radio) {
         List<SeleccionGrafica> salida = new ArrayList<>();
-        if (serie == null || !serie.tieneIntervalo() || serie.valores.length == 0
+        if (serie == null || ventana == null || serie.valores.length == 0
                 || ancho <= 0 || alto <= 0 || x < 0 || x > ancho || y < 0 || y > alto) return salida;
         double[] limites = GraficaHistorica.limites(serie, magnitud);
         if (limites != null) {
             List<SeleccionGrafica> puntos = new ArrayList<>();
-            for (GraficaHistorica.Pico p : GraficaHistorica.picos(serie)) {
+            for (GraficaHistorica.Pico p : GraficaHistorica.picos(serie, ventana)) {
                 puntos.add(pico(serie, Integer.parseInt(p.etiqueta.substring(1)) - 1));
             }
             for (int i = 0; i < serie.valores.length; i++) {
                 SeleccionGrafica punto = intervalo(serie, magnitud, i);
-                if (punto.valor != null) puntos.add(punto);
+                if (punto.valor != null && ventana.contiene(serie.instanteDelTramo(i))) puntos.add(punto);
             }
-            puntos.removeIf(p -> distancia(p, serie, x, y, ancho, alto, limites) > radio);
-            puntos.sort(Comparator.comparingDouble(p -> distancia(p, serie, x, y, ancho, alto, limites)));
+            puntos.removeIf(p -> distancia(p, serie, ventana, x, y, ancho, alto, limites) > radio);
+            puntos.sort(Comparator.comparingDouble(p -> distancia(p, serie, ventana, x, y, ancho, alto, limites)));
             salida.addAll(puntos);
         }
         // Solo las franjas Alto están pintadas. Los demás eventos se consultan desde sus referencias.
-        double instante = serie.desde + (x / ancho) * (serie.hasta - serie.desde);
+        long instante = ventana.instanteEnX(x, 0, ancho);
         for (int i = 0; i < serie.alertas.size(); i++) {
             SeleccionGrafica alerta = alerta(serie, i);
-            if (alerta != null && "alto".equals(alerta.nivel)
+            if (alerta != null && ventana.intersecta(alerta.desde, alerta.hasta) && "alto".equals(alerta.nivel)
                     && instante >= alerta.desde && instante <= alerta.hasta) agregar(salida, alerta);
         }
         // Permite consultar también el hueco o el intervalo bajo el dedo, sin inventar puntos.
-        int indice = Math.min(serie.valores.length - 1, (int) ((instante - serie.desde) / serie.pasoMs));
+        // El borde derecho consulta el tramo visible a su izquierda, no uno completamente exterior.
+        long instanteDelIntervalo = Math.min(instante, ventana.visibleHasta() - 1);
+        int indice = Math.min(serie.valores.length - 1, (int) ((instanteDelIntervalo - serie.desde) / serie.pasoMs));
         agregar(salida, intervalo(serie, magnitud, indice));
         return salida;
     }
 
-    private static double distancia(SeleccionGrafica p, Serie serie, double x, double y,
+    private static double distancia(SeleccionGrafica p, Serie serie, VentanaGrafica ventana, double x, double y,
                                    double ancho, double alto, double[] limites) {
         long instante = p.tipo == Tipo.PICO ? p.desde : serie.instanteDelTramo(p.indice);
-        double px = serie.posicionTemporal(instante) * ancho;
+        double px = ventana.x(instante, 0, ancho);
         double py = (limites[1] - p.valor) / (limites[1] - limites[0]) * alto;
         return Math.hypot(px - x, py - y);
     }

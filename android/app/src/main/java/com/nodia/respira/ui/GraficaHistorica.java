@@ -30,13 +30,13 @@ public final class GraficaHistorica {
         public final double centroEtiqueta;
         public final int fila;
 
-        private Alto(Serie serie, Serie.Evento evento, long desde, long hasta,
+        private Alto(VentanaGrafica ventana, Serie.Evento evento, long desde, long hasta,
                      double centroEtiqueta, int fila) {
             this.evento = evento;
             this.desde = desde;
             this.hasta = hasta;
-            inicio = serie.posicionTemporal(desde);
-            fin = serie.posicionTemporal(hasta);
+            inicio = ventana.posicion(desde);
+            fin = ventana.posicion(hasta);
             this.centroEtiqueta = centroEtiqueta;
             this.fila = fila;
         }
@@ -45,23 +45,27 @@ public final class GraficaHistorica {
     // Recorta solo la representación: no cambia los eventos ni detecta cruces de la curva.
     // Cada etiqueta ocupa una fila libre si coincide horizontalmente con otra.
     public static List<Alto> altos(Serie serie, double ancho, double anchoEtiqueta) {
+        return altos(serie, VentanaGrafica.completa(serie), ancho, anchoEtiqueta);
+    }
+
+    public static List<Alto> altos(Serie serie, VentanaGrafica ventana, double ancho, double anchoEtiqueta) {
         List<Alto> salida = new ArrayList<>();
-        if (!serie.tieneIntervalo() || anchoEtiqueta <= 0 || ancho < anchoEtiqueta) return salida;
+        if (ventana == null || anchoEtiqueta <= 0 || ancho < anchoEtiqueta) return salida;
         List<Serie.Evento> eventos = new ArrayList<>(serie.alertas);
         eventos.sort(Comparator.comparingLong(e -> e.desde));
         List<Double> finales = new ArrayList<>();
         for (Serie.Evento evento : eventos) {
             if (!"alto".equals(evento.nivel)) continue;
-            long desde = Math.max(serie.desde, evento.desde);
-            long hasta = Math.min(serie.hasta, evento.hasta);
+            long desde = Math.max(ventana.visibleDesde(), evento.desde);
+            long hasta = Math.min(ventana.visibleHasta(), evento.hasta);
             if (desde >= hasta) continue;
-            double centro = (serie.posicionTemporal(desde) + serie.posicionTemporal(hasta)) * ancho / 2;
+            double centro = (ventana.posicion(desde) + ventana.posicion(hasta)) * ancho / 2;
             double izquierda = Math.max(0, Math.min(ancho - anchoEtiqueta, centro - anchoEtiqueta / 2));
             int fila = 0;
             while (fila < finales.size() && izquierda < finales.get(fila)) fila++;
             if (fila == finales.size()) finales.add(0.0);
             finales.set(fila, izquierda + anchoEtiqueta);
-            salida.add(new Alto(serie, evento, desde, hasta, (izquierda + anchoEtiqueta / 2) / ancho, fila));
+            salida.add(new Alto(ventana, evento, desde, hasta, (izquierda + anchoEtiqueta / 2) / ancho, fila));
         }
         return salida;
     }
@@ -85,13 +89,17 @@ public final class GraficaHistorica {
     }
 
     public static List<Pico> picos(Serie serie) {
+        return picos(serie, VentanaGrafica.completa(serie));
+    }
+
+    public static List<Pico> picos(Serie serie, VentanaGrafica ventana) {
         List<Pico> salida = new ArrayList<>();
         for (int i = 0; i < Math.min(3, serie.picos.size()); i++) {
             Serie.Evento evento = serie.picos.get(i);
             if (!Double.isFinite(evento.valor)) continue;
-            if (serie.tieneIntervalo() && (evento.desde < serie.desde || evento.desde > serie.hasta)) continue;
+            if (ventana != null && !ventana.contiene(evento.desde)) continue;
             salida.add(new Pico(i + 1, evento,
-                    serie.tieneIntervalo() ? serie.posicionTemporal(evento.desde) : Double.NaN));
+                    ventana != null ? ventana.posicion(evento.desde) : Double.NaN));
         }
         return salida;
     }
@@ -99,7 +107,11 @@ public final class GraficaHistorica {
     // Rótulos separados en columnas, ordenados por tiempo para reducir cruces de las guías.
     // Los puntos conservan sus coordenadas incluso cuando coinciden exactamente.
     public static List<Pico> picosPorTiempo(Serie serie) {
-        List<Pico> salida = picos(serie);
+        return picosPorTiempo(serie, VentanaGrafica.completa(serie));
+    }
+
+    public static List<Pico> picosPorTiempo(Serie serie, VentanaGrafica ventana) {
+        List<Pico> salida = picos(serie, ventana);
         salida.sort(Comparator.comparingDouble(p -> p.posicion));
         return salida;
     }
@@ -138,12 +150,29 @@ public final class GraficaHistorica {
         public final String fecha;
         public final String hora;
 
-        private Marca(Serie serie, ZonedDateTime t, boolean repetirHora) {
+        private Marca(Marca original, VentanaGrafica ventana) {
+            instante = original.instante;
+            posicion = ventana.posicion(instante);
+            fecha = original.fecha;
+            hora = original.hora;
+        }
+
+        private Marca(VentanaGrafica ventana, ZonedDateTime t, boolean repetirHora) {
             instante = t.toInstant().toEpochMilli();
-            posicion = serie.posicionTemporal(instante);
+            posicion = ventana.posicion(instante);
             fecha = FECHA.format(t);
             hora = HORA.format(t) + (repetirHora ? " " + t.getOffset().getId().substring(0, 3) : "");
         }
+    }
+
+    // Fase 2: filtra y reproyecta las marcas originales, sin añadir densidad ni pasos de minutos.
+    public static List<Marca> marcas(Serie serie, VentanaGrafica ventana, double ancho, double anchoEtiqueta) {
+        List<Marca> salida = new ArrayList<>();
+        if (ventana == null) return salida;
+        for (Marca marca : marcas(serie, ancho, anchoEtiqueta)) {
+            if (ventana.contiene(marca.instante)) salida.add(new Marca(marca, ventana));
+        }
+        return salida;
     }
 
     // El ancho reservado incluye el espacio entre etiquetas. Nunca se redondean los datos.
@@ -175,7 +204,7 @@ public final class GraficaHistorica {
             for (ZonedDateTime t : tiempos) {
                 boolean repetida = tiempos.stream().anyMatch(otra -> !otra.equals(t)
                         && otra.toLocalDateTime().equals(t.toLocalDateTime()));
-                Marca marca = new Marca(serie, t, repetida);
+                Marca marca = new Marca(VentanaGrafica.completa(serie), t, repetida);
                 double izquierda = Math.max(0, Math.min(ancho - anchoEtiqueta,
                         marca.posicion * ancho - anchoEtiqueta / 2));
                 if (izquierda < derechaAnterior) caben = false;

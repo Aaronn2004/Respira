@@ -43,6 +43,8 @@ public class GraficaView extends View {
     private String[] origen;
     private Magnitud magnitud = Magnitud.O3;
     private Serie serie;
+    private VentanaGrafica ventana;
+    private boolean reservarReferencias;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private List<List<ReferenciasGrafica.Etiqueta>> paginas = new ArrayList<>();
     private int paginaReferencias;
@@ -67,6 +69,22 @@ public class GraficaView extends View {
         seleccion = dato;
         invalidate(); // La selección no cambia las dimensiones de la gráfica.
     }
+
+    // Entrada interna para pruebas y futuras operaciones; ningún gesto la invoca en la Fase 2.
+    void mostrarVentana(VentanaGrafica nueva) {
+        if (serie == null || nueva == null || nueva.desde() != serie.desde || nueva.hasta() != serie.hasta)
+            throw new IllegalArgumentException("La ventana debe pertenecer a la serie actual");
+        ventana = nueva;
+        paginaReferencias = 0;
+        totalNotificado = -1;
+        zonasTactiles.clear();
+        areaDatos.setEmpty();
+        posibleToque = false;
+        requestLayout();
+        invalidate();
+    }
+
+    VentanaGrafica ventanaTemporal() { return ventana; }
 
     private void prepararInteraccion() {
         setClickable(true);
@@ -115,19 +133,26 @@ public class GraficaView extends View {
             }
             // Un rótulo identifica explícitamente un evento; no se confunde con el fondo bajo su texto.
             if (candidatos.isEmpty()) {
-                for (SeleccionGrafica dato : SeleccionGrafica.candidatos(serie, magnitud,
+                for (SeleccionGrafica dato : SeleccionGrafica.candidatos(serie, magnitud, ventana,
                         toqueX - areaDatos.left, toqueY - areaDatos.top, areaDatos.width(), areaDatos.height(),
                         Ui.dp(getContext(), 16))) SeleccionGrafica.agregar(candidatos, dato);
             }
         } else {
             // Teclado/TalkBack: ofrece datos reales del modelo sin necesitar coordenadas táctiles.
-            for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie))
+            for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie, ventana))
                 SeleccionGrafica.agregar(candidatos, SeleccionGrafica.pico(serie,
                         Integer.parseInt(pico.etiqueta.substring(1)) - 1));
-            for (int i = 0; i < serie.alertas.size(); i++)
-                SeleccionGrafica.agregar(candidatos, SeleccionGrafica.alerta(serie, i));
-            for (int i = 0; i < datos.length; i++)
-                SeleccionGrafica.agregar(candidatos, SeleccionGrafica.intervalo(serie, magnitud, i));
+            if (ventana != null) {
+                for (int i = 0; i < serie.alertas.size(); i++) {
+                    Serie.Evento a = serie.alertas.get(i);
+                    if (ventana.intersecta(a.desde, a.hasta))
+                        SeleccionGrafica.agregar(candidatos, SeleccionGrafica.alerta(serie, i));
+                }
+                for (int i = 0; i < datos.length; i++) {
+                    SeleccionGrafica dato = SeleccionGrafica.intervalo(serie, magnitud, i);
+                    if (ventana.intersecta(dato.desde, dato.hasta)) SeleccionGrafica.agregar(candidatos, dato);
+                }
+            }
         }
         if (!candidatos.isEmpty()) alConsultar.accept(candidatos);
         return true;
@@ -195,6 +220,7 @@ public class GraficaView extends View {
         zonasTactiles.clear();
         areaDatos.setEmpty();
         this.serie = serie;
+        this.ventana = VentanaGrafica.completa(serie);
         this.origen = serie.origen;
         this.datos = serie.valores;
         this.aprox = serie.aprox == null || serie.aprox.length != datos.length ? new Double[datos.length] : serie.aprox;
@@ -232,11 +258,13 @@ public class GraficaView extends View {
         int ancho = MeasureSpec.getSize(w);
         double util = ancho - Ui.dp(getContext(), 48);
         Paint texto = textoReferencia();
+        // Reserva igual espacio aunque los eventos queden fuera de la ventana visible.
+        reservarReferencias = serie != null && !ReferenciasGrafica.eventos(serie, util, Ui.dp(getContext(), 48)).isEmpty();
         paginas = serie == null ? new ArrayList<>() : ReferenciasGrafica.paginas(
-                ReferenciasGrafica.eventos(serie, util, Ui.dp(getContext(), 48)),
+                ReferenciasGrafica.eventos(serie, ventana, util, Ui.dp(getContext(), 48)),
                 util, texto::measureText, Ui.dp(getContext(), 4));
         paginaReferencias = Math.min(paginaReferencias, Math.max(0, paginas.size() - 1));
-        setMeasuredDimension(ancho, Ui.dp(getContext(), paginas.isEmpty() ? 230 : 342));
+        setMeasuredDimension(ancho, Ui.dp(getContext(), reservarReferencias ? 342 : 230));
         if (totalNotificado != paginas.size()) {
             totalNotificado = paginas.size();
             post(() -> {
@@ -263,8 +291,8 @@ public class GraficaView extends View {
         Context c = getContext();
         float w = getWidth(), h = getHeight();
         // Solo se usa el recorte de las franjas; ya no se dibujan rótulos En Alto arriba.
-        List<GraficaHistorica.Alto> altos = GraficaHistorica.altos(serie, 1, 1);
-        float x0 = Ui.dp(c, 40), y0 = h - Ui.dp(c, paginas.isEmpty() ? 38 : 150),
+        List<GraficaHistorica.Alto> altos = GraficaHistorica.altos(serie, ventana, 1, 1);
+        float x0 = Ui.dp(c, 40), y0 = h - Ui.dp(c, reservarReferencias ? 150 : 38),
                 arriba = Ui.dp(c, 10), dcha = w - Ui.dp(c, 8);
         if (dcha <= x0) return;
         areaDatos.set(x0, arriba, dcha, y0);
@@ -272,9 +300,9 @@ public class GraficaView extends View {
         if (limites == null) return;
         final double min = limites[0], max = limites[1];
         java.util.function.DoubleUnaryOperator Y = v -> y0 - (v - min) / (max - min) * (y0 - arriba);
-        java.util.function.IntToDoubleFunction X = i -> x0 + (dcha - x0)
-                * (serie.tieneIntervalo() ? serie.posicionTemporal(serie.instanteDelTramo(i))
-                : (i + 0.5) / datos.length);
+        java.util.function.IntToDoubleFunction X = i -> ventana != null
+                ? ventana.x(serie.instanteDelTramo(i), x0, dcha - x0)
+                : x0 + (dcha - x0) * (i + 0.5) / datos.length;
 
         // bandas de nivel
         banda(canvas, x0, dcha, Y, min, magnitud.limiteMedio, Ui.color(c, R.color.nivel_bajo_suave));
@@ -286,7 +314,10 @@ public class GraficaView extends View {
         txt.setTextSize(Ui.dp(c, 10));
         txt.setTextAlign(Paint.Align.RIGHT);
         float anchoEtiqueta = Math.max(txt.measureText("00:00 +00"), txt.measureText("00/00")) + Ui.dp(c, 12);
-        List<GraficaHistorica.Marca> marcas = GraficaHistorica.marcas(serie, dcha - x0, anchoEtiqueta);
+        List<GraficaHistorica.Marca> marcas = GraficaHistorica.marcas(serie, ventana, dcha - x0, anchoEtiqueta);
+
+        canvas.save();
+        canvas.clipRect(areaDatos);
 
         // huecos sin datos
         Paint gris = new Paint();
@@ -299,9 +330,9 @@ public class GraficaView extends View {
                 ini = i;
             } else if (!hueco && ini >= 0) {
                 float a = x0 + (dcha - x0) * (float) (serie.tieneIntervalo()
-                        ? serie.posicionTemporal(serie.desde + ini * serie.pasoMs) : ini / (double) datos.length);
+                        ? ventana.posicion(serie.desde + ini * serie.pasoMs) : ini / (double) datos.length);
                 float b = x0 + (dcha - x0) * (float) (serie.tieneIntervalo()
-                        ? serie.posicionTemporal(Math.min(serie.hasta, serie.desde + i * serie.pasoMs)) : i / (double) datos.length);
+                        ? ventana.posicion(Math.min(serie.hasta, serie.desde + i * serie.pasoMs)) : i / (double) datos.length);
                 canvas.drawRect(a, arriba, b, y0, gris);
                 if (i - 1 - ini > 3) {
                     canvas.drawText("sin datos", (a + b) / 2, (arriba + y0) / 2, txt);
@@ -315,8 +346,8 @@ public class GraficaView extends View {
         fondoAlto.setColor(Ui.color(c, R.color.nivel_alto));
         fondoAlto.setAlpha(28);
         for (GraficaHistorica.Alto alto : altos) {
-            float a = x0 + (float) alto.inicio * (dcha - x0);
-            float b = x0 + (float) alto.fin * (dcha - x0);
+            float a = xTemporal(alto.desde);
+            float b = xTemporal(alto.hasta);
             canvas.drawRect(a, arriba, b, y0, fondoAlto);
         }
 
@@ -330,7 +361,7 @@ public class GraficaView extends View {
         guia.setStrokeWidth(Ui.dp(c, 1.2f));
         guia.setPathEffect(new DashPathEffect(new float[]{Ui.dp(c, 4), Ui.dp(c, 4)}, 0));
         for (GraficaHistorica.Marca marca : marcas) {
-            float x = x0 + (float) marca.posicion * (dcha - x0);
+            float x = xTemporal(marca.instante);
             canvas.drawLine(x, arriba, x, y0, guia);
         }
 
@@ -341,10 +372,10 @@ public class GraficaView extends View {
         bordeAlto.setStrokeWidth(Ui.dp(c, 1));
         bordeAlto.setPathEffect(new DashPathEffect(new float[]{Ui.dp(c, 3), Ui.dp(c, 3)}, 0));
         for (GraficaHistorica.Alto alto : altos) {
-            float a = x0 + (float) alto.inicio * (dcha - x0);
-            float b = x0 + (float) alto.fin * (dcha - x0);
-            canvas.drawLine(a, arriba, a, y0, bordeAlto);
-            canvas.drawLine(b, arriba, b, y0, bordeAlto);
+            float a = xTemporal(alto.desde);
+            float b = xTemporal(alto.hasta);
+            if (ventana.contiene(alto.evento.desde)) canvas.drawLine(a, arriba, a, y0, bordeAlto);
+            if (ventana.contiene(alto.evento.hasta)) canvas.drawLine(b, arriba, b, y0, bordeAlto);
         }
 
         // Referencias de la página actual: la proyección vertical conserva el instante del evento.
@@ -359,15 +390,17 @@ public class GraficaView extends View {
             proyeccion.setAlpha(130);
             float desdeY = arriba;
             if (r.pico) {
-                for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie)) {
+                for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie, ventana)) {
                     if (pico.etiqueta.equals(r.id)) desdeY = (float) Y.applyAsDouble(pico.evento.valor);
                 }
             }
-            for (double posicion : r.posiciones) {
-                float x = x0 + (float) posicion * (dcha - x0);
+            for (long instante : r.instantes) {
+                float x = xTemporal(instante);
                 canvas.drawLine(x, desdeY, x, y0, proyeccion);
             }
         }
+
+        canvas.restore(); // Los textos de umbrales quedan fuera del área de datos.
 
         // Umbrales originales, encima de los fondos temporales para conservar su legibilidad.
         p.setStyle(Paint.Style.STROKE);
@@ -384,6 +417,9 @@ public class GraficaView extends View {
         }
         p.setPathEffect(null);
 
+        canvas.save();
+        canvas.clipRect(areaDatos);
+        // Conserva los extremos exteriores de los segmentos: Canvas recorta sin inventar muestras.
         // línea y área
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(Ui.dp(c, 2.4f));
@@ -449,7 +485,7 @@ public class GraficaView extends View {
             rotulo.setColor(Ui.color(c, R.color.primario));
             rotulo.setTextSize(Ui.dp(c, 11));
             rotulo.setTextAlign(Paint.Align.CENTER);
-            List<ReferenciasGrafica.RotuloPico> rotulos = ReferenciasGrafica.rotulosPicos(serie,
+            List<ReferenciasGrafica.RotuloPico> rotulos = ReferenciasGrafica.rotulosPicos(serie, ventana,
                     dcha - x0, y0 - arriba, min, max, rotulo.measureText("P3") + Ui.dp(c, 6),
                     Ui.dp(c, 16), Ui.dp(c, 7));
             for (ReferenciasGrafica.RotuloPico r : rotulos) {
@@ -468,8 +504,8 @@ public class GraficaView extends View {
                         b + (float) r.alto / 2 - (rotulo.ascent() + rotulo.descent()) / 2, rotulo);
             }
             // Los puntos se dibujan al final: ningún conector tapa el centro de otro pico.
-            for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie)) {
-                float x = x0 + (float) pico.posicion * (dcha - x0);
+            for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie, ventana)) {
+                float x = xTemporal(pico.evento.desde);
                 float y = (float) Y.applyAsDouble(pico.evento.valor);
                 marcador.setAlpha(255);
                 marcador.setStyle(Paint.Style.STROKE);
@@ -479,6 +515,7 @@ public class GraficaView extends View {
             }
         }
 
+        canvas.restore(); // Eje y referencias conservan su tamaño y no se recortan con la curva.
         dibujarReferencias(canvas, referencias, x0, dcha, y0);
 
         // eje X
@@ -489,7 +526,7 @@ public class GraficaView extends View {
         if (serie.tieneIntervalo()) {
             txt.setTextAlign(Paint.Align.CENTER);
             for (GraficaHistorica.Marca marca : marcas) {
-                float x = x0 + (float) marca.posicion * (dcha - x0);
+                float x = xTemporal(marca.instante);
                 float mitad = Math.max(txt.measureText(marca.fecha), txt.measureText(marca.hora)) / 2;
                 float etiquetaX = Math.max(x0 + mitad, Math.min(dcha - mitad, x));
                 Paint fondo = new Paint();
@@ -517,8 +554,8 @@ public class GraficaView extends View {
             enlace.setAlpha(150);
             float a = x0 + (float) e.izquierda, b = a + (float) e.ancho;
             float top = y0 + Ui.dp(c, 46 + e.fila * 50);
-            for (double posicion : e.referencia.posiciones) {
-                float realX = x0 + (float) posicion * (dcha - x0);
+            for (long instante : e.referencia.instantes) {
+                float realX = xTemporal(instante);
                 float textoX = Math.max(a + Ui.dp(c, 3), Math.min(b - Ui.dp(c, 3), realX));
                 canvas.drawLine(realX, y0, textoX, top, enlace);
                 canvas.drawCircle(realX, y0, Ui.dp(c, 2), enlace);
@@ -549,20 +586,24 @@ public class GraficaView extends View {
     }
 
     private void dibujarSeleccion(Canvas canvas, java.util.function.DoubleUnaryOperator y) {
-        if (seleccion == null || !serie.tieneIntervalo()) return;
+        if (seleccion == null || ventana == null) return;
+        boolean pico = seleccion.tipo == SeleccionGrafica.Tipo.PICO;
+        if (pico ? !ventana.contiene(seleccion.desde) : !ventana.intersecta(seleccion.desde, seleccion.hasta)) return;
+        long instante = seleccion.desde;
+        if (seleccion.tipo == SeleccionGrafica.Tipo.MEDIA || seleccion.tipo == SeleccionGrafica.Tipo.APROXIMACION)
+            instante = serie.instanteDelTramo(seleccion.indice);
         Paint marca = new Paint(Paint.ANTI_ALIAS_FLAG);
         marca.setColor(Ui.color(getContext(), R.color.primario));
         marca.setStyle(Paint.Style.STROKE);
         marca.setStrokeWidth(Ui.dp(getContext(), 2));
         canvas.save();
         canvas.clipRect(areaDatos);
-        if (seleccion.tipo == SeleccionGrafica.Tipo.ALERTA || seleccion.tipo == SeleccionGrafica.Tipo.AUSENTE) {
-            float a = xTemporal(Math.max(serie.desde, seleccion.desde));
-            float b = xTemporal(Math.min(serie.hasta, seleccion.hasta));
+        if (seleccion.tipo == SeleccionGrafica.Tipo.ALERTA || seleccion.tipo == SeleccionGrafica.Tipo.AUSENTE
+                || !ventana.contiene(instante)) {
+            float a = xTemporal(Math.max(ventana.visibleDesde(), seleccion.desde));
+            float b = xTemporal(Math.min(ventana.visibleHasta(), seleccion.hasta));
             canvas.drawRect(a, areaDatos.top + 1, b, areaDatos.bottom - 1, marca);
         } else {
-            long instante = seleccion.tipo == SeleccionGrafica.Tipo.PICO ? seleccion.desde
-                    : serie.instanteDelTramo(seleccion.indice);
             float x = xTemporal(instante);
             marca.setPathEffect(new DashPathEffect(new float[]{Ui.dp(getContext(), 4), Ui.dp(getContext(), 3)}, 0));
             canvas.drawLine(x, areaDatos.top, x, areaDatos.bottom, marca);
@@ -574,7 +615,7 @@ public class GraficaView extends View {
     }
 
     private float xTemporal(long instante) {
-        return areaDatos.left + (float) serie.posicionTemporal(instante) * areaDatos.width();
+        return (float) ventana.x(instante, areaDatos.left, areaDatos.width());
     }
 
     // --------------------------------------------------------------
