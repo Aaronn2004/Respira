@@ -89,7 +89,7 @@ public class CoordenadasViewportTest {
         assertEquals(1, altos.get(0).fin, 0);
         assertEquals(0.75, altos.get(1).inicio, 0);
         assertEquals(1, altos.get(1).fin, 0);
-        assertTrue(ReferenciasGrafica.eventos(s, v, 340, 48).stream().allMatch(r -> r.id.equals("A2 inicio")));
+        assertEquals(2, ReferenciasGrafica.eventos(s, v, 340, 48).size());
     }
 
     @Test public void referenciasRotulosYSeleccionUsanElMismoInstante() {
@@ -155,17 +155,17 @@ public class CoordenadasViewportTest {
         assertTrue(s.conResumen);
     }
 
-    @Test public void marcasSoloReproyectanLasOriginalesSinEjeAdaptativoNuevo() {
+    @Test public void marcasSeGeneranDentroDelViewportAdaptativo() {
         for (boolean semana : new boolean[]{false, true}) {
             Serie s = serie(semana, Magnitud.O3);
             List<GraficaHistorica.Marca> originales = GraficaHistorica.marcas(s, 340, 60);
             VentanaGrafica v = VentanaGrafica.completa(s).zoom(2, 0.5);
             List<GraficaHistorica.Marca> visibles = GraficaHistorica.marcas(s, v, 340, 60);
-            assertEquals(originales.stream().filter(m -> v.contiene(m.instante)).count(), visibles.size());
+            assertFalse(visibles.isEmpty());
             for (GraficaHistorica.Marca m : visibles) {
-                GraficaHistorica.Marca original = originales.stream().filter(o -> o.instante == m.instante).findFirst().get();
-                assertEquals(original.hora, m.hora);
-                assertEquals(original.fecha, m.fecha);
+                assertTrue(v.contiene(m.instante));
+
+
                 assertEquals(v.posicion(m.instante), m.posicion, 0);
             }
         }

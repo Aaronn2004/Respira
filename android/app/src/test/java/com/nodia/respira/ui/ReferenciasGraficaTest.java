@@ -77,7 +77,8 @@ public class ReferenciasGraficaTest {
     @Test public void eventoQueCubreVentanaNoEtiquetaBordesComoExtremosReales() {
         Serie s = serie(false);
         alerta(s, s.desde - 1, s.hasta + 1);
-        assertTrue(eventos(s).isEmpty());
+        assertEquals(1, eventos(s).size());
+        assertEquals(0, eventos(s).get(0).instantes.length);
         assertEquals(1, GraficaHistorica.altos(s, 1, 1).size());
     }
 

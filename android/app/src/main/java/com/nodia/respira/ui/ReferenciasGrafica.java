@@ -45,7 +45,15 @@ public final class ReferenciasGrafica {
             }
         }
 
-        double centro() { return (posiciones[0] + posiciones[posiciones.length - 1]) / 2; }
+        private Referencia(String id, Serie.Evento evento) {
+            this.id = id;
+            pico = false;
+            instantes = new long[0];
+            posiciones = new double[0];
+            lineas = new String[]{id + " continúa ↔", hora(evento.desde), hora(evento.hasta)};
+        }
+
+        double centro() { return posiciones.length == 0 ? 0.5 : (posiciones[0] + posiciones[posiciones.length - 1]) / 2; }
     }
 
     public static List<Referencia> eventos(Serie serie, double ancho, double distanciaAgrupar) {
@@ -61,18 +69,30 @@ public final class ReferenciasGrafica {
             String id = "A" + (i + 1);
             boolean inicioVisible = ventana.contiene(a.desde);
             boolean finVisible = ventana.contiene(a.hasta);
+            if (!inicioVisible && !finVisible) {
+                salida.add(new Referencia(id, a));
+                continue;
+            }
             if (inicioVisible && finVisible
                     && (ventana.posicion(a.hasta) - ventana.posicion(a.desde)) * ancho <= distanciaAgrupar) {
                 salida.add(new Referencia(ventana, id + " inicio–fin", false, a.desde, a.hasta));
             } else {
-                if (inicioVisible) salida.add(new Referencia(ventana, id + " inicio", false, a.desde));
-                if (finVisible) salida.add(new Referencia(ventana, id + " fin", false, a.hasta));
+                if (inicioVisible) {
+                    Referencia r = new Referencia(ventana, id + " inicio", false, a.desde);
+                    if (!finVisible) r.lineas[0] += " continúa →";
+                    salida.add(r);
+                }
+                if (finVisible) {
+                    Referencia r = new Referencia(ventana, id + " fin", false, a.hasta);
+                    if (!inicioVisible) r.lineas[0] += " ← continúa";
+                    salida.add(r);
+                }
             }
         }
         for (GraficaHistorica.Pico p : GraficaHistorica.picos(serie, ventana)) {
             salida.add(new Referencia(ventana, p.etiqueta, true, p.evento.desde));
         }
-        salida.sort(Comparator.comparingLong(r -> r.instantes[0]));
+        salida.sort(Comparator.comparingDouble(Referencia::centro));
         return salida;
     }
 

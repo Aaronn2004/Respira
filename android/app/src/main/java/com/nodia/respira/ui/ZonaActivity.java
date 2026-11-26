@@ -308,12 +308,17 @@ public class ZonaActivity extends AppCompatActivity {
         fila.setOrientation(LinearLayout.HORIZONTAL);
         fila.setGravity(android.view.Gravity.CENTER_VERTICAL);
         card.addView(fila);
+        TextView visible = Ui.nota(card, "Vista visible: periodo completo");
+        visible.setMinLines(2); // Reserva espacio para que el rango no desplace la gráfica al ampliar.
         TextView aumento = Ui.texto(fila, "1.0×", 13, true, com.nodia.respira.R.color.tinta);
         aumento.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         MaterialButton restaurar = Ui.boton(fila, "Restablecer vista", Ui.BOTON_TEXTO, v -> grafica.restablecerVista());
         restaurar.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         grafica.alCambiarVentana(ventana -> {
+            String rango = ventana == null || ventana.esCompleta() ? "Vista visible: periodo completo"
+                    : "Vista visible: " + franja(ventana.visibleDesde(), ventana.visibleHasta());
+            if (!rango.contentEquals(visible.getText())) visible.setText(rango);
             String zoom = String.format(java.util.Locale.US, "%.1f×", ventana == null ? 1 : ventana.aumento());
             if (!zoom.contentEquals(aumento.getText())) aumento.setText(zoom);
             aumento.setContentDescription("Zoom " + zoom);

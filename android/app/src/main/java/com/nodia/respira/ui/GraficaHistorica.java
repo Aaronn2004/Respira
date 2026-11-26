@@ -157,6 +157,13 @@ public final class GraficaHistorica {
             hora = original.hora;
         }
 
+        private Marca(Marca original, boolean mostrarFecha, boolean mostrarHora) {
+            instante = original.instante;
+            posicion = original.posicion;
+            fecha = mostrarFecha ? DateTimeFormatter.ofPattern("dd/MM/yy").format(Instant.ofEpochMilli(instante).atZone(ZONA)) : "";
+            hora = mostrarHora ? original.hora : "";
+        }
+
         private Marca(VentanaGrafica ventana, ZonedDateTime t, boolean repetirHora) {
             instante = t.toInstant().toEpochMilli();
             posicion = ventana.posicion(instante);
@@ -165,14 +172,56 @@ public final class GraficaHistorica {
         }
     }
 
-    // Fase 2: filtra y reproyecta las marcas originales, sin añadir densidad ni pasos de minutos.
+    // Densidad basada en duración y ancho, independiente del desplazamiento del viewport.
     public static List<Marca> marcas(Serie serie, VentanaGrafica ventana, double ancho, double anchoEtiqueta) {
+        return marcas(serie, ventana, ancho, anchoEtiqueta, ventana == null ? 0 : ventana.duracionVisible());
+    }
+
+    static List<Marca> marcas(Serie serie, VentanaGrafica ventana, double ancho, double anchoEtiqueta, long duracionDensidad) {
         List<Marca> salida = new ArrayList<>();
-        if (ventana == null) return salida;
-        for (Marca marca : marcas(serie, ancho, anchoEtiqueta)) {
-            if (ventana.contiene(marca.instante)) salida.add(new Marca(marca, ventana));
+        if (ventana == null || anchoEtiqueta <= 0 || ancho < anchoEtiqueta) return salida;
+        long[] pasos = {15, 30, 60, 120, 180, 240, 360, 720, 1440, 2880, 4320, 10080, 20160, 43200};
+        double objetivo = duracionDensidad / Math.max(1, Math.floor(ancho / (anchoEtiqueta + 12)) - 1);
+        long paso = pasos[0];
+        for (long candidato : pasos) {
+            if (candidato * 60000.0 > objetivo) break;
+            paso = candidato;
         }
-        return salida;
+        ZonedDateTime inicio = Instant.ofEpochMilli(ventana.visibleDesde()).atZone(ZONA);
+        List<ZonedDateTime> tiempos = new ArrayList<>();
+        if (paso < 1440) {
+            ZonedDateTime t = inicio.truncatedTo(ChronoUnit.HOURS);
+            for (; t.toInstant().toEpochMilli() <= ventana.visibleHasta(); t = t.plusMinutes(15)) {
+                if (ventana.contiene(t.toInstant().toEpochMilli()) && (t.getHour() * 60 + t.getMinute()) % paso == 0)
+                    tiempos.add(t);
+            }
+        } else {
+            LocalDate fin = Instant.ofEpochMilli(ventana.visibleHasta()).atZone(ZONA).toLocalDate();
+            for (LocalDate d = inicio.toLocalDate(); !d.isAfter(fin); d = d.plusDays(1)) {
+                ZonedDateTime t = d.atStartOfDay(ZONA);
+                if (ventana.contiene(t.toInstant().toEpochMilli()) && Math.floorMod(d.toEpochDay(), paso / 1440) == 0)
+                    tiempos.add(t);
+            }
+        }
+        double derecha = -Double.MAX_VALUE;
+        for (ZonedDateTime t : tiempos) {
+            Marca m = new Marca(ventana, t, ZONA.getRules().getValidOffsets(t.toLocalDateTime()).size() > 1);
+            double izquierda = Math.max(0, Math.min(ancho - anchoEtiqueta, m.posicion * ancho - anchoEtiqueta / 2));
+            if (izquierda < derecha) continue;
+            salida.add(m);
+            derecha = izquierda + anchoEtiqueta;
+        }
+        if (salida.isEmpty()) {
+            salida.add(new Marca(ventana, inicio, ZONA.getRules().getValidOffsets(inicio.toLocalDateTime()).size() > 1));
+        }
+        List<Marca> formateadas = new ArrayList<>();
+        LocalDate anterior = null;
+        for (Marca m : salida) {
+            LocalDate dia = Instant.ofEpochMilli(m.instante).atZone(ZONA).toLocalDate();
+            formateadas.add(new Marca(m, paso >= 1440 || !dia.equals(anterior), paso < 1440));
+            anterior = dia;
+        }
+        return formateadas;
     }
 
     // El ancho reservado incluye el espacio entre etiquetas. Nunca se redondean los datos.

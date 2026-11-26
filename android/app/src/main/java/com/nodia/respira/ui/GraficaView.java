@@ -57,6 +57,24 @@ public class GraficaView extends View {
     private boolean consultaTactil;
     private GestosGrafica gestos;
     private Consumer<VentanaGrafica> alCambiarVentana;
+    private VentanaGrafica ventanaMarcas;
+    private float anchoMarcas = -1, etiquetaMarcas = -1;
+    private List<GraficaHistorica.Marca> marcasCache = new ArrayList<>();
+    private long duracionDensidad;
+
+    private List<GraficaHistorica.Marca> marcasTemporales(float ancho, float etiqueta) {
+        if (ventana != ventanaMarcas || ancho != anchoMarcas || etiqueta != etiquetaMarcas) {
+            if (ventana != null && (duracionDensidad == 0 || ventana.esCompleta()
+                    || ancho != anchoMarcas || etiqueta != etiquetaMarcas
+                    || Math.abs(ventana.duracionVisible() / (double) duracionDensidad - 1) > 0.12))
+                duracionDensidad = ventana.duracionVisible();
+            marcasCache = GraficaHistorica.marcas(serie, ventana, ancho, etiqueta, duracionDensidad);
+            ventanaMarcas = ventana;
+            anchoMarcas = ancho;
+            etiquetaMarcas = etiqueta;
+        }
+        return marcasCache;
+    }
 
     private static final class ZonaTactil {
         final RectF rect;
@@ -217,6 +235,7 @@ public class GraficaView extends View {
     //           mostrar() -->
     // --------------------------------------------------------------
     public void mostrar(Serie serie, Magnitud m) {
+        duracionDensidad = 0;
         gestos.cancelar();
         seleccion = null;
         zonasTactiles.clear();
@@ -320,8 +339,8 @@ public class GraficaView extends View {
         txt.setColor(Ui.color(c, R.color.tinta_3));
         txt.setTextSize(Ui.dp(c, 10));
         txt.setTextAlign(Paint.Align.RIGHT);
-        float anchoEtiqueta = Math.max(txt.measureText("00:00 +00"), txt.measureText("00/00")) + Ui.dp(c, 12);
-        List<GraficaHistorica.Marca> marcas = GraficaHistorica.marcas(serie, ventana, dcha - x0, anchoEtiqueta);
+        float anchoEtiqueta = Math.max(txt.measureText("00:00 +00"), txt.measureText("00/00/00")) + Ui.dp(c, 12);
+        List<GraficaHistorica.Marca> marcas = marcasTemporales(dcha - x0, anchoEtiqueta);
 
         canvas.save();
         canvas.clipRect(areaDatos);
