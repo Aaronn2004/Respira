@@ -10,7 +10,6 @@ import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 
 import com.nodia.respira.R;
 import com.nodia.respira.datos.Magnitud;
@@ -55,7 +54,9 @@ public class GraficaView extends View {
     private Consumer<List<SeleccionGrafica>> alConsultar;
     private SeleccionGrafica seleccion;
     private float toqueX, toqueY;
-    private boolean posibleToque, consultaTactil;
+    private boolean consultaTactil;
+    private GestosGrafica gestos;
+    private Consumer<VentanaGrafica> alCambiarVentana;
 
     private static final class ZonaTactil {
         final RectF rect;
@@ -70,18 +71,29 @@ public class GraficaView extends View {
         invalidate(); // La selección no cambia las dimensiones de la gráfica.
     }
 
-    // Entrada interna para pruebas y futuras operaciones; ningún gesto la invoca en la Fase 2.
+    public void alCambiarVentana(Consumer<VentanaGrafica> callback) {
+        alCambiarVentana = callback;
+        if (callback != null) callback.accept(ventana);
+    }
+
+    public void restablecerVista() {
+        gestos.cancelar();
+        if (ventana != null) mostrarVentana(ventana.restaurar());
+    }
+
+    // Solo cambia la proyección. No reconstruye la pantalla ni solicita datos.
     void mostrarVentana(VentanaGrafica nueva) {
         if (serie == null || nueva == null || nueva.desde() != serie.desde || nueva.hasta() != serie.hasta)
             throw new IllegalArgumentException("La ventana debe pertenecer a la serie actual");
+        if (ventana != null && ventana.visibleDesde() == nueva.visibleDesde()
+                && ventana.visibleHasta() == nueva.visibleHasta()) return;
         ventana = nueva;
+        if (paginaReferencias != 0) totalNotificado = -1;
         paginaReferencias = 0;
-        totalNotificado = -1;
         zonasTactiles.clear();
-        areaDatos.setEmpty();
-        posibleToque = false;
-        requestLayout();
-        invalidate();
+        actualizarReferencias(getWidth());
+        if (alCambiarVentana != null) alCambiarVentana.accept(ventana);
+        postInvalidateOnAnimation();
     }
 
     VentanaGrafica ventanaTemporal() { return ventana; }
@@ -89,37 +101,26 @@ public class GraficaView extends View {
     private void prepararInteraccion() {
         setClickable(true);
         setFocusable(true);
+        gestos = new GestosGrafica(this, areaDatos, new GestosGrafica.Destino() {
+            @Override public VentanaGrafica ventana() { return ventana; }
+            @Override public void cambiar(VentanaGrafica nueva) { mostrarVentana(nueva); }
+            @Override public void consultar(float x, float y) {
+                toqueX = x;
+                toqueY = y;
+                consultaTactil = true;
+                try { performClick(); } finally { consultaTactil = false; }
+            }
+        });
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                toqueX = event.getX();
-                toqueY = event.getY();
-                posibleToque = dentroDelArea(toqueX, toqueY) || sobreRotulo(toqueX, toqueY);
-                return posibleToque;
-            case MotionEvent.ACTION_POINTER_DOWN:
-            case MotionEvent.ACTION_CANCEL:
-                posibleToque = false;
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                if (Math.hypot(event.getX() - toqueX, event.getY() - toqueY)
-                        > ViewConfiguration.get(getContext()).getScaledTouchSlop()) posibleToque = false;
-                // No se bloquea al ScrollView: el arrastre vertical sigue perteneciendo a la página.
-                return true;
-            case MotionEvent.ACTION_UP:
-                if (posibleToque && Math.hypot(event.getX() - toqueX, event.getY() - toqueY)
-                        <= ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
-                    consultaTactil = true;
-                    performClick();
-                    consultaTactil = false;
-                }
-                posibleToque = false;
-                return true;
-            default:
-                return true;
-        }
+        return gestos.tocar(event, dentroDelArea(event.getX(), event.getY()) || sobreRotulo(event.getX(), event.getY()));
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        gestos.cancelar();
+        super.onDetachedFromWindow();
     }
 
     @Override
@@ -216,11 +217,12 @@ public class GraficaView extends View {
     //           mostrar() -->
     // --------------------------------------------------------------
     public void mostrar(Serie serie, Magnitud m) {
+        gestos.cancelar();
         seleccion = null;
         zonasTactiles.clear();
         areaDatos.setEmpty();
         this.serie = serie;
-        this.ventana = VentanaGrafica.completa(serie);
+        this.ventana = VentanaGrafica.interactiva(serie);
         this.origen = serie.origen;
         this.datos = serie.valores;
         this.aprox = serie.aprox == null || serie.aprox.length != datos.length ? new Double[datos.length] : serie.aprox;
@@ -245,6 +247,7 @@ public class GraficaView extends View {
         setContentDescription(descripcion.append(" Activa para consultar medias, picos y alertas.").toString());
         requestLayout();
         invalidate();
+        if (alCambiarVentana != null) alCambiarVentana.accept(ventana);
     }
 
     // --------------------------------------------------------------
@@ -256,6 +259,11 @@ public class GraficaView extends View {
     @Override
     protected void onMeasure(int w, int h) {
         int ancho = MeasureSpec.getSize(w);
+        actualizarReferencias(ancho);
+        setMeasuredDimension(ancho, Ui.dp(getContext(), reservarReferencias ? 342 : 230));
+    }
+
+    private void actualizarReferencias(int ancho) {
         double util = ancho - Ui.dp(getContext(), 48);
         Paint texto = textoReferencia();
         // Reserva igual espacio aunque los eventos queden fuera de la ventana visible.
@@ -264,7 +272,6 @@ public class GraficaView extends View {
                 ReferenciasGrafica.eventos(serie, ventana, util, Ui.dp(getContext(), 48)),
                 util, texto::measureText, Ui.dp(getContext(), 4));
         paginaReferencias = Math.min(paginaReferencias, Math.max(0, paginas.size() - 1));
-        setMeasuredDimension(ancho, Ui.dp(getContext(), reservarReferencias ? 342 : 230));
         if (totalNotificado != paginas.size()) {
             totalNotificado = paginas.size();
             post(() -> {

@@ -237,9 +237,10 @@ public class ZonaActivity extends AppCompatActivity {
             Ui.nota(card, "Franjas verticales cálidas: intervalos En Alto. Bandas horizontales: niveles de valor.");
         }
         if (serie.tieneIntervalo()) {
-            Ui.nota(card, "Ventana: " + franja(serie.desde, serie.hasta) + " · Europe/Madrid");
+            Ui.nota(card, "Periodo completo: " + franja(serie.desde, serie.hasta) + " · Europe/Madrid");
         }
         if (serie.tieneSimulacion()) Ui.nota(card, "Trazo discontinuo: datos simulados.");
+        agregarControlesGrafica(card, g);
         card.addView(g);
         LinearLayout referencias = new LinearLayout(this);
         referencias.setOrientation(LinearLayout.VERTICAL);
@@ -270,6 +271,7 @@ public class ZonaActivity extends AppCompatActivity {
         for (Double v : serie.valores) if (v != null) resumen.accept(v);
         boolean vacio = resumen.getCount() == 0;
         LinearLayout stats = Ui.tarjeta(c);
+        Ui.nota(stats, "Estadísticas del periodo completo: " + (dia ? "24 horas" : "7 días") + ". No cambian con el zoom.");
         mostrarEstadistica(stats, "Mínimo", serie.conResumen ? serie.minimo : vacio ? null : resumen.getMin());
         mostrarEstadistica(stats, "Media", serie.conResumen ? serie.media : vacio ? null : resumen.getAverage());
         mostrarEstadistica(stats, "Máximo", serie.conResumen ? serie.maximo : vacio ? null : resumen.getMax());
@@ -297,6 +299,26 @@ public class ZonaActivity extends AppCompatActivity {
         Ui.nota(c, "Media cada " + (dia ? "30 minutos" : "3 horas") + ". Línea de puntos: hueco corto (hasta 2 h) aproximado; "
                 + "no cuenta en mínimo, media y máximo. Tramos grises: ratos más largos sin ningún sensor, que no se rellenan.");
         Ui.nota(c, getString(com.nodia.respira.R.string.nota_privacidad_mapa));
+    }
+
+    // Controles de navegación locales: no solicitan series ni recalculan estadísticas.
+    private void agregarControlesGrafica(LinearLayout card, GraficaView grafica) {
+        Ui.nota(card, "Separa dos dedos para ampliar la gráfica. Arrastra horizontalmente para desplazarte.");
+        LinearLayout fila = new LinearLayout(this);
+        fila.setOrientation(LinearLayout.HORIZONTAL);
+        fila.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        card.addView(fila);
+        TextView aumento = Ui.texto(fila, "1.0×", 13, true, com.nodia.respira.R.color.tinta);
+        aumento.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        MaterialButton restaurar = Ui.boton(fila, "Restablecer vista", Ui.BOTON_TEXTO, v -> grafica.restablecerVista());
+        restaurar.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        grafica.alCambiarVentana(ventana -> {
+            String zoom = String.format(java.util.Locale.US, "%.1f×", ventana == null ? 1 : ventana.aumento());
+            if (!zoom.contentEquals(aumento.getText())) aumento.setText(zoom);
+            aumento.setContentDescription("Zoom " + zoom);
+            restaurar.setEnabled(ventana != null && !ventana.esCompleta());
+        });
     }
 
     // --------------------------------------------------------------

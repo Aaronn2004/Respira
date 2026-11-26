@@ -28,6 +28,31 @@ public final class VentanaGrafica {
                 : new VentanaGrafica(serie.desde, serie.hasta, Math.min(serie.pasoMs, serie.hasta - serie.desde));
     }
 
+    /** Política de navegación: al menos seis tramos, o toda la serie si tiene menos. */
+    public static VentanaGrafica interactiva(Serie serie) {
+        if (serie == null || !serie.tieneIntervalo()) return null;
+        long duracion = serie.hasta - serie.desde;
+        long minimo = serie.pasoMs > duracion / 6 ? duracion : serie.pasoMs * 6;
+        return new VentanaGrafica(serie.desde, serie.hasta, minimo);
+    }
+
+    public double aumento() { return (hasta - desde) / (double) duracionVisible(); }
+
+    /** El contenido sigue al dedo: arrastrar a la derecha consulta instantes anteriores. */
+    public VentanaGrafica desplazarPixeles(double deltaX, double ancho) {
+        comprobarAncho(ancho);
+        if (!Double.isFinite(deltaX)) throw new IllegalArgumentException("Desplazamiento no finito");
+        return desplazar(Math.round(-deltaX / ancho * duracionVisible()));
+    }
+
+    /** Conserva el instante bajo el foco aunque el centro de los dedos se desplace. */
+    public VentanaGrafica zoom(double factor, double anclaAnterior, double anclaActual) {
+        if (!Double.isFinite(anclaActual) || anclaActual < 0 || anclaActual > 1)
+            throw new IllegalArgumentException("Ancla no válida");
+        VentanaGrafica ampliada = zoom(factor, anclaAnterior);
+        return ampliada.desplazar(instante(anclaAnterior) - ampliada.instante(anclaActual));
+    }
+
     public long desde() { return desde; }
     public long hasta() { return hasta; }
     public long visibleDesde() { return visibleDesde; }
