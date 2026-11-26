@@ -6,8 +6,11 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.DashPathEffect;
+import android.graphics.RectF;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import com.nodia.respira.R;
 import com.nodia.respira.datos.Magnitud;
@@ -16,6 +19,7 @@ import com.nodia.respira.datos.Serie;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 // ==============================================================
 // GraficaView: evolución de una magnitud con bandas de nivel.
@@ -44,6 +48,100 @@ public class GraficaView extends View {
     private int paginaReferencias;
     private int totalNotificado = -1;
     private BiConsumer<Integer, Integer> alCambiarReferencias;
+    private final RectF areaDatos = new RectF();
+    private final List<ZonaTactil> zonasTactiles = new ArrayList<>();
+    private Consumer<List<SeleccionGrafica>> alConsultar;
+    private SeleccionGrafica seleccion;
+    private float toqueX, toqueY;
+    private boolean posibleToque, consultaTactil;
+
+    private static final class ZonaTactil {
+        final RectF rect;
+        final SeleccionGrafica dato;
+        ZonaTactil(RectF rect, SeleccionGrafica dato) { this.rect = rect; this.dato = dato; }
+    }
+
+    public void alConsultar(Consumer<List<SeleccionGrafica>> callback) { alConsultar = callback; }
+
+    public void seleccionar(SeleccionGrafica dato) {
+        seleccion = dato;
+        invalidate(); // La selección no cambia las dimensiones de la gráfica.
+    }
+
+    private void prepararInteraccion() {
+        setClickable(true);
+        setFocusable(true);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                toqueX = event.getX();
+                toqueY = event.getY();
+                posibleToque = dentroDelArea(toqueX, toqueY) || sobreRotulo(toqueX, toqueY);
+                return posibleToque;
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_CANCEL:
+                posibleToque = false;
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (Math.hypot(event.getX() - toqueX, event.getY() - toqueY)
+                        > ViewConfiguration.get(getContext()).getScaledTouchSlop()) posibleToque = false;
+                // No se bloquea al ScrollView: el arrastre vertical sigue perteneciendo a la página.
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (posibleToque && Math.hypot(event.getX() - toqueX, event.getY() - toqueY)
+                        <= ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+                    consultaTactil = true;
+                    performClick();
+                    consultaTactil = false;
+                }
+                posibleToque = false;
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    @Override
+    public boolean performClick() {
+        super.performClick();
+        if (serie == null || alConsultar == null) return true;
+        List<SeleccionGrafica> candidatos = new ArrayList<>();
+        if (consultaTactil) {
+            for (ZonaTactil zona : zonasTactiles) {
+                if (zona.rect.contains(toqueX, toqueY)) SeleccionGrafica.agregar(candidatos, zona.dato);
+            }
+            // Un rótulo identifica explícitamente un evento; no se confunde con el fondo bajo su texto.
+            if (candidatos.isEmpty()) {
+                for (SeleccionGrafica dato : SeleccionGrafica.candidatos(serie, magnitud,
+                        toqueX - areaDatos.left, toqueY - areaDatos.top, areaDatos.width(), areaDatos.height(),
+                        Ui.dp(getContext(), 16))) SeleccionGrafica.agregar(candidatos, dato);
+            }
+        } else {
+            // Teclado/TalkBack: ofrece datos reales del modelo sin necesitar coordenadas táctiles.
+            for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie))
+                SeleccionGrafica.agregar(candidatos, SeleccionGrafica.pico(serie,
+                        Integer.parseInt(pico.etiqueta.substring(1)) - 1));
+            for (int i = 0; i < serie.alertas.size(); i++)
+                SeleccionGrafica.agregar(candidatos, SeleccionGrafica.alerta(serie, i));
+            for (int i = 0; i < datos.length; i++)
+                SeleccionGrafica.agregar(candidatos, SeleccionGrafica.intervalo(serie, magnitud, i));
+        }
+        if (!candidatos.isEmpty()) alConsultar.accept(candidatos);
+        return true;
+    }
+
+    private boolean sobreRotulo(float x, float y) {
+        for (ZonaTactil zona : zonasTactiles) if (zona.rect.contains(x, y)) return true;
+        return false;
+    }
+
+    private boolean dentroDelArea(float x, float y) {
+        return !areaDatos.isEmpty() && x >= areaDatos.left && x <= areaDatos.right
+                && y >= areaDatos.top && y <= areaDatos.bottom;
+    }
 
     public void alCambiarReferencias(BiConsumer<Integer, Integer> callback) {
         alCambiarReferencias = callback;
@@ -71,6 +169,7 @@ public class GraficaView extends View {
     // --------------------------------------------------------------
     public GraficaView(Context c) {
         super(c);
+        prepararInteraccion();
     }
 
     // --------------------------------------------------------------
@@ -81,6 +180,7 @@ public class GraficaView extends View {
     // --------------------------------------------------------------
     public GraficaView(Context c, AttributeSet a) {
         super(c, a);
+        prepararInteraccion();
     }
 
     // --------------------------------------------------------------
@@ -91,6 +191,9 @@ public class GraficaView extends View {
     //           mostrar() -->
     // --------------------------------------------------------------
     public void mostrar(Serie serie, Magnitud m) {
+        seleccion = null;
+        zonasTactiles.clear();
+        areaDatos.setEmpty();
         this.serie = serie;
         this.origen = serie.origen;
         this.datos = serie.valores;
@@ -113,7 +216,7 @@ public class GraficaView extends View {
                 }
             }
         }
-        setContentDescription(descripcion.toString());
+        setContentDescription(descripcion.append(" Activa para consultar medias, picos y alertas.").toString());
         requestLayout();
         invalidate();
     }
@@ -152,6 +255,8 @@ public class GraficaView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        zonasTactiles.clear();
+        areaDatos.setEmpty();
         if (datos.length < 2) {
             return;
         }
@@ -162,6 +267,7 @@ public class GraficaView extends View {
         float x0 = Ui.dp(c, 40), y0 = h - Ui.dp(c, paginas.isEmpty() ? 38 : 150),
                 arriba = Ui.dp(c, 10), dcha = w - Ui.dp(c, 8);
         if (dcha <= x0) return;
+        areaDatos.set(x0, arriba, dcha, y0);
         double[] limites = GraficaHistorica.limites(serie, magnitud);
         if (limites == null) return;
         final double min = limites[0], max = limites[1];
@@ -332,6 +438,8 @@ public class GraficaView extends View {
             canvas.drawCircle((float) X.applyAsDouble(datos.length - 1), (float) Y.applyAsDouble(ultimo), Ui.dp(c, 5), p);
         }
 
+        dibujarSeleccion(canvas, Y);
+
         // Rótulos junto a los picos, con conectores cortos que terminan en su coordenada exacta.
         if (serie.tieneIntervalo()) {
             Paint marcador = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -354,6 +462,8 @@ public class GraficaView extends View {
             for (ReferenciasGrafica.RotuloPico r : rotulos) {
                 float a = x0 + (float) r.izquierda, b = arriba + (float) r.arriba;
                 canvas.drawRoundRect(a, b, a + (float) r.ancho, b + (float) r.alto, Ui.dp(c, 3), Ui.dp(c, 3), fondo);
+                zonasTactiles.add(new ZonaTactil(new RectF(a, b, a + (float) r.ancho, b + (float) r.alto),
+                        SeleccionGrafica.pico(serie, Integer.parseInt(r.pico.etiqueta.substring(1)) - 1)));
                 canvas.drawText(r.pico.etiqueta, a + (float) r.ancho / 2,
                         b + (float) r.alto / 2 - (rotulo.ascent() + rotulo.descent()) / 2, rotulo);
             }
@@ -422,6 +532,11 @@ public class GraficaView extends View {
             float a = x0 + (float) e.izquierda, b = a + (float) e.ancho;
             float top = y0 + Ui.dp(c, 46 + e.fila * 50);
             canvas.drawRoundRect(a, top, b, top + Ui.dp(c, 40), Ui.dp(c, 3), Ui.dp(c, 3), fondo);
+            String id = e.referencia.id.split(" ")[0];
+            int indice = Integer.parseInt(id.substring(1)) - 1;
+            SeleccionGrafica dato = e.referencia.pico ? SeleccionGrafica.pico(serie, indice)
+                    : SeleccionGrafica.alerta(serie, indice);
+            zonasTactiles.add(new ZonaTactil(new RectF(a, top, b, top + Ui.dp(c, 40)), dato));
             texto.setColor(Ui.color(c, e.referencia.pico ? R.color.primario : R.color.nivel_alto));
             float mayor = 1;
             texto.setTextSize(Ui.dp(c, 10));
@@ -431,6 +546,35 @@ public class GraficaView extends View {
                 canvas.drawText(e.referencia.lineas[i], (a + b) / 2, top + Ui.dp(c, 12 + i * 12), texto);
             }
         }
+    }
+
+    private void dibujarSeleccion(Canvas canvas, java.util.function.DoubleUnaryOperator y) {
+        if (seleccion == null || !serie.tieneIntervalo()) return;
+        Paint marca = new Paint(Paint.ANTI_ALIAS_FLAG);
+        marca.setColor(Ui.color(getContext(), R.color.primario));
+        marca.setStyle(Paint.Style.STROKE);
+        marca.setStrokeWidth(Ui.dp(getContext(), 2));
+        canvas.save();
+        canvas.clipRect(areaDatos);
+        if (seleccion.tipo == SeleccionGrafica.Tipo.ALERTA || seleccion.tipo == SeleccionGrafica.Tipo.AUSENTE) {
+            float a = xTemporal(Math.max(serie.desde, seleccion.desde));
+            float b = xTemporal(Math.min(serie.hasta, seleccion.hasta));
+            canvas.drawRect(a, areaDatos.top + 1, b, areaDatos.bottom - 1, marca);
+        } else {
+            long instante = seleccion.tipo == SeleccionGrafica.Tipo.PICO ? seleccion.desde
+                    : serie.instanteDelTramo(seleccion.indice);
+            float x = xTemporal(instante);
+            marca.setPathEffect(new DashPathEffect(new float[]{Ui.dp(getContext(), 4), Ui.dp(getContext(), 3)}, 0));
+            canvas.drawLine(x, areaDatos.top, x, areaDatos.bottom, marca);
+            marca.setPathEffect(null);
+            if (seleccion.valor != null) canvas.drawCircle(x, (float) y.applyAsDouble(seleccion.valor),
+                    Ui.dp(getContext(), 7), marca);
+        }
+        canvas.restore();
+    }
+
+    private float xTemporal(long instante) {
+        return areaDatos.left + (float) serie.posicionTemporal(instante) * areaDatos.width();
     }
 
     // --------------------------------------------------------------

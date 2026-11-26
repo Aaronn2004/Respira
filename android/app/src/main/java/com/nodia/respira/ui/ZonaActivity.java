@@ -226,7 +226,7 @@ public class ZonaActivity extends AppCompatActivity {
             Ui.nota(c, "Datos de demostración: no hay conexión con el servidor. Horario de ejemplo relativo a este momento.");
         }
         if (java.util.Arrays.stream(serie.valores).allMatch(java.util.Objects::isNull)) {
-            Ui.vacio(c, "Sin datos en este periodo", "Elige otra magnitud u otro periodo para consultar la evolución.", null, null);
+            Ui.vacio(c, "Sin mediciones disponibles", "Elige otra magnitud u otro periodo para consultar la evolución.", null, null);
             return;
         }
         LinearLayout card = Ui.tarjeta(c);
@@ -263,6 +263,7 @@ public class ZonaActivity extends AppCompatActivity {
             anterior.setEnabled(actualPagina > 0);
             siguiente.setEnabled(actualPagina + 1 < total);
         });
+        new TarjetaDetalleGrafica(card, g, magnitud);
 
         // mínimo, media y máximo: solo con lo medido (lo aproximado no cuenta)
         DoubleSummaryStatistics resumen = new DoubleSummaryStatistics();
