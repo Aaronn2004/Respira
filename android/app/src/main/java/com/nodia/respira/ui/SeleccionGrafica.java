@@ -113,6 +113,34 @@ public final class SeleccionGrafica {
         return salida;
     }
 
+    /** Resolución UX. candidatos() sigue disponible para consultar todas las alternativas. */
+    public static List<SeleccionGrafica> resolver(Serie serie, Magnitud m, VentanaGrafica ventana,
+            double x, double y, double ancho, double alto, double radio) {
+        List<SeleccionGrafica> todos = candidatos(serie, m, ventana, x, y, ancho, alto, radio);
+        List<SeleccionGrafica> puntos = new ArrayList<>();
+        double[] limites = serie == null ? null : GraficaHistorica.limites(serie, m);
+        if (limites != null) {
+            for (SeleccionGrafica s : todos) {
+                if (s.tipo != Tipo.ALERTA && s.valor != null
+                        && distancia(s, serie, ventana, x, y, ancho, alto, limites) <= radio) puntos.add(s);
+            }
+            // Un marcador tocado claramente tiene prioridad, pero no oculta picos coincidentes.
+            boolean picoDirecto = puntos.stream().anyMatch(s -> s.tipo == Tipo.PICO
+                    && distancia(s, serie, ventana, x, y, ancho, alto, limites) <= radio * .35);
+            if (picoDirecto) puntos.removeIf(s -> s.tipo != Tipo.PICO);
+            puntos.sort(Comparator.comparingDouble(s -> distancia(s, serie, ventana, x, y, ancho, alto, limites)));
+            if (!puntos.isEmpty()) {
+                double mejor = distancia(puntos.get(0), serie, ventana, x, y, ancho, alto, limites);
+                // Empate visual de hasta 2 dp con radio habitual de 16 dp.
+                puntos.removeIf(s -> distancia(s, serie, ventana, x, y, ancho, alto, limites) > mejor + radio / 8);
+                return puntos;
+            }
+        }
+        // El fondo solo consulta alertas o ausencia, nunca una media lejana al dedo.
+        todos.removeIf(s -> s.tipo != Tipo.ALERTA && s.tipo != Tipo.AUSENTE);
+        return todos;
+    }
+
     private static double distancia(SeleccionGrafica p, Serie serie, VentanaGrafica ventana, double x, double y,
                                    double ancho, double alto, double[] limites) {
         long instante = p.tipo == Tipo.PICO ? p.desde : serie.instanteDelTramo(p.indice);

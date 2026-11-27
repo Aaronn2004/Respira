@@ -1,64 +1,77 @@
 package com.nodia.respira.ui;
 
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nodia.respira.R;
 import com.nodia.respira.datos.Magnitud;
-
 import java.util.List;
 
-/** Presentación Android de la consulta; no accede al repositorio ni modifica la serie. */
+/** Una única selección (GraficaView) alimenta resaltado, tooltip y detalle accesible. */
 final class TarjetaDetalleGrafica {
-    private static final String AYUDA = "Toca la curva, un pico, una franja de alerta o su referencia horaria. "
-            + "Si coinciden varios datos, elige cuál consultar. Las horas se muestran en Europe/Madrid.";
     private final GraficaView grafica;
     private final Magnitud magnitud;
-    private final TextView titulo, texto;
-    private final MaterialButton cerrar;
+    private final TextView titulo;
+    private final MaterialButton detalle, cerrar;
+    private final TooltipGrafica tooltip;
 
-    TarjetaDetalleGrafica(LinearLayout padre, GraficaView grafica, Magnitud magnitud) {
+    TarjetaDetalleGrafica(LinearLayout padre, FrameLayout capa, GraficaView grafica, Magnitud magnitud) {
         this.grafica = grafica;
         this.magnitud = magnitud;
-        LinearLayout tarjeta = Ui.tarjeta(padre);
-        titulo = Ui.texto(tarjeta, "Consulta de datos", 14, true, R.color.tinta);
-        texto = Ui.texto(tarjeta, AYUDA, 12, false, R.color.tinta_2);
-        // Espacio estable al consultar/cerrar; permite crecer con fuentes grandes sin truncar datos.
-        texto.setMinLines(6);
-        texto.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        cerrar = Ui.boton(tarjeta, "Cerrar detalle", Ui.BOTON_TEXTO, v -> limpiar());
-        cerrar.setVisibility(View.INVISIBLE);
+        titulo = Ui.texto(padre, "Toca un dato para consultarlo.", 13, false, R.color.tinta_2);
+        titulo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout acciones = new LinearLayout(padre.getContext());
+        acciones.setOrientation(LinearLayout.VERTICAL);
+        padre.addView(acciones);
+        detalle = Ui.boton(acciones, "Ver detalle", Ui.BOTON_TEXTO, v -> verDetalle());
+        cerrar = Ui.boton(acciones, "Cerrar consulta", Ui.BOTON_TEXTO, v -> grafica.seleccionar(null));
+        MaterialButton alternativas = Ui.boton(acciones, "Consultar datos / alternativas", Ui.BOTON_TEXTO,
+                v -> grafica.consultarAlternativas());
+        for (MaterialButton b : new MaterialButton[]{detalle, cerrar, alternativas})
+            b.setMinHeight(Ui.dp(padre.getContext(), 48));
+        tooltip = new TooltipGrafica(capa, grafica, magnitud, this::verDetalle);
         grafica.alConsultar(this::consultar);
+        grafica.alCambiarConsulta(this::actualizar);
+        actualizar();
     }
 
     private void consultar(List<SeleccionGrafica> candidatos) {
         if (candidatos.size() == 1) {
-            mostrar(candidatos.get(0));
+            grafica.seleccionar(candidatos.get(0));
             return;
         }
         String[] opciones = new String[candidatos.size()];
-        for (int i = 0; i < opciones.length; i++) opciones[i] = DetalleGrafica.opcion(candidatos.get(i), magnitud);
-        new MaterialAlertDialogBuilder(titulo.getContext())
-                .setTitle("Elige el dato que quieres consultar")
-                .setItems(opciones, (dialogo, indice) -> mostrar(candidatos.get(indice)))
-                .setNegativeButton("Cancelar", null)
-                .show();
+        for (int i = 0; i < opciones.length; i++) {
+            SeleccionGrafica s = candidatos.get(i);
+            opciones[i] = DetalleGrafica.titulo(s) + " · " + PresentacionGrafica.hora(s.desde, true)
+                    + (s.valor == null ? "" : " · " + magnitud.formatear(s.valor) + " " + magnitud.unidad);
+        }
+        new MaterialAlertDialogBuilder(titulo.getContext()).setTitle("Elige el dato que quieres consultar")
+                .setItems(opciones, (dialogo, indice) -> grafica.seleccionar(candidatos.get(indice)))
+                .setNegativeButton("Cancelar", null).show();
     }
 
-    private void mostrar(SeleccionGrafica seleccion) {
-        grafica.seleccionar(seleccion);
-        titulo.setText(DetalleGrafica.titulo(seleccion));
-        texto.setText(DetalleGrafica.texto(seleccion, magnitud));
-        cerrar.setVisibility(View.VISIBLE);
+    private void actualizar() {
+        SeleccionGrafica s = grafica.seleccionActual();
+        String texto = s == null ? "Toca un dato para consultarlo." : DetalleGrafica.titulo(s) + " · "
+                + (s.tipo == SeleccionGrafica.Tipo.PICO ? PresentacionGrafica.hora(s.desde, true)
+                : PresentacionGrafica.franja(s.desde, s.hasta));
+        if (!texto.contentEquals(titulo.getText())) titulo.setText(texto);
+        detalle.setVisibility(s == null ? View.GONE : View.VISIBLE);
+        cerrar.setVisibility(s == null ? View.GONE : View.VISIBLE);
+        tooltip.actualizar();
     }
 
-    private void limpiar() {
-        grafica.seleccionar(null);
-        titulo.setText("Consulta de datos");
-        texto.setText(AYUDA);
-        cerrar.setVisibility(View.INVISIBLE);
+    private void verDetalle() {
+        SeleccionGrafica s = grafica.seleccionActual();
+        if (s == null) return;
+        new MaterialAlertDialogBuilder(titulo.getContext()).setTitle(DetalleGrafica.titulo(s))
+                .setMessage(DetalleGrafica.texto(s, magnitud) + "\nZona horaria: Europe/Madrid")
+                .setPositiveButton("Volver", null)
+                .setNeutralButton("Consultar alternativas", (d, w) -> grafica.consultarAlternativas())
+                .setNegativeButton("Cerrar consulta", (d, w) -> grafica.seleccionar(null)).show();
     }
 }

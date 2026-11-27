@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.FrameLayout;
 import android.view.View;
 
 import java.util.DoubleSummaryStatistics;
@@ -52,6 +53,10 @@ public class ZonaActivity extends AppCompatActivity {
     private boolean falloSerie;
     private int generacionSerie;
     private String claveSerie;        // de qué zona, magnitud y periodo es
+    private EstadoGraficaZona estadoGrafica;
+    private GraficaView graficaActual;
+    private Serie serieGrafica;
+    private String claveGrafica;
 
     // --------------------------------------------------------------
     // # effects: abre la pantalla de destino
@@ -72,8 +77,18 @@ public class ZonaActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        estadoGrafica = new androidx.lifecycle.ViewModelProvider(this).get(EstadoGraficaZona.class);
+        if (savedInstanceState != null) {
+            magnitud = Magnitud.valueOf(savedInstanceState.getString("graficaMagnitud", Magnitud.O3.name()));
+            dia = savedInstanceState.getBoolean("graficaDia", true);
+        }
         repo = Repositorio.obtener(this);
         zonaId = getIntent().getStringExtra(EXTRA_ZONA);
+        String clave = zonaId + ":" + magnitud.id + ":" + (dia ? "24h" : "7d");
+        if (clave.equals(estadoGrafica.clave)) {
+            claveSerie = clave;
+            serieServidor = estadoGrafica.serie;
+        }
         zona = repo.zona(zonaId);
         if (zona == null) {
             finish();
@@ -102,6 +117,8 @@ public class ZonaActivity extends AppCompatActivity {
     //   pintar() -->
     // --------------------------------------------------------------
     private void pintar() {
+        conservarGrafica();
+        graficaActual = null;
         Zona actual = repo.zona(zonaId);   // las zonas se renuevan al leer la API
         if (actual != null) {
             zona = actual;
@@ -124,7 +141,7 @@ public class ZonaActivity extends AppCompatActivity {
                 }
             }
             if (m24.length() > 0) {
-                Ui.valor(valores, "Media de las últimas 24 h", m24.toString());
+                agregarMedia24h(valores, m24.toString());
             }
         }
 
@@ -232,21 +249,37 @@ public class ZonaActivity extends AppCompatActivity {
         LinearLayout card = Ui.tarjeta(c);
         GraficaView g = new GraficaView(this);
         g.mostrar(serie, magnitud);
-        Ui.nota(card, "Línea: medias por intervalo · P1–P3: picos de lecturas");
-        if (serie.alertas.stream().anyMatch(a -> "alto".equals(a.nivel))) {
-            Ui.nota(card, "Franjas verticales cálidas: intervalos En Alto. Bandas horizontales: niveles de valor.");
-        }
-        if (serie.tieneIntervalo()) {
-            Ui.nota(card, "Periodo completo: " + franja(serie.desde, serie.hasta) + " · Europe/Madrid");
-        }
-        if (serie.tieneSimulacion()) Ui.nota(card, "Trazo discontinuo: datos simulados.");
+        LinearLayout cabecera = new LinearLayout(this);
+        card.addView(cabecera);
+        TextView resolucion = Ui.texto(cabecera, PresentacionGrafica.resolucion(serie.pasoMs), 14, true,
+                com.nodia.respira.R.color.tinta);
+        resolucion.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        MaterialButton ayuda = Ui.boton(cabecera, "ⓘ", Ui.BOTON_TEXTO, v -> mostrarAyudaGrafica());
+        ayuda.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 48), -2));
+        ayuda.setPadding(0, 0, 0, 0);
+        ayuda.setMinHeight(Ui.dp(this, 48));
+        ayuda.setContentDescription("Información de la gráfica y cómo consultarla");
+        String avisoOrigen = PresentacionGrafica.avisoOrigen(serie);
+        if (!avisoOrigen.isEmpty()) Ui.nota(card, avisoOrigen);
+        if (java.util.Arrays.stream(serie.aprox).anyMatch(java.util.Objects::nonNull))
+            Ui.nota(card, "Puntos: interpolaciones, no mediciones.");
+        if (java.util.Arrays.stream(serie.valores).anyMatch(java.util.Objects::isNull))
+            Ui.nota(card, "Hay intervalos sin mediciones.");
         agregarControlesGrafica(card, g);
-        card.addView(g);
+        FrameLayout capa = new FrameLayout(this);
+        capa.setClipChildren(true);
+        capa.addView(g, new FrameLayout.LayoutParams(-1, -2));
+        card.addView(capa, new LinearLayout.LayoutParams(-1, -2));
+        MaterialButton expandir = Ui.boton(card, "Mostrar horas de eventos", Ui.BOTON_TEXTO, v -> {
+            g.expandirReferencias(!g.referenciasExpandidas());
+        });
+        expandir.setMinHeight(Ui.dp(this, 48));
         LinearLayout referencias = new LinearLayout(this);
         referencias.setOrientation(LinearLayout.VERTICAL);
         referencias.setVisibility(View.GONE);
         card.addView(referencias);
         TextView pagina = Ui.texto(referencias, "", 12, false, com.nodia.respira.R.color.tinta_3);
+        pagina.setMinLines(2);
         LinearLayout controles = new LinearLayout(this);
         controles.setOrientation(LinearLayout.HORIZONTAL);
         referencias.addView(controles);
@@ -257,14 +290,23 @@ public class ZonaActivity extends AppCompatActivity {
         anterior.setContentDescription("Grupo anterior de horas de eventos");
         siguiente.setContentDescription("Grupo siguiente de horas de eventos");
         g.alCambiarReferencias((actualPagina, total) -> {
-            referencias.setVisibility(total > 0 ? View.VISIBLE : View.GONE);
-            controles.setVisibility(total > 1 ? View.VISIBLE : View.GONE);
-            pagina.setText(total > 1 ? "Horas de eventos · grupo " + (actualPagina + 1) + " de " + total
+            expandir.setVisibility(serie.picos.isEmpty() && serie.alertas.isEmpty() ? View.GONE : View.VISIBLE);
+            expandir.setText(g.referenciasExpandidas() ? "Ocultar horas de eventos" : "Mostrar horas de eventos");
+            expandir.setContentDescription(expandir.getText());
+            referencias.setVisibility(g.referenciasExpandidas() ? View.VISIBLE : View.GONE);
+            // Reserva de controles según la serie completa: no cambia de altura durante un pan.
+            controles.setVisibility(serie.picos.size() + 2L * serie.alertas.size() > 2 ? View.VISIBLE : View.GONE);
+            pagina.setText(total == 0 ? "No hay eventos en la ventana visible."
+                    : total > 1 ? "Horas de eventos · grupo " + (actualPagina + 1) + " de " + total
                     : "Horas de eventos · A: alerta · P: pico");
             anterior.setEnabled(actualPagina > 0);
             siguiente.setEnabled(actualPagina + 1 < total);
         });
-        new TarjetaDetalleGrafica(card, g, magnitud);
+        new TarjetaDetalleGrafica(card, capa, g, magnitud);
+        graficaActual = g;
+        serieGrafica = serie;
+        claveGrafica = zona.id + ":" + magnitud.id + ":" + periodoElegido;
+        estadoGrafica.restaurar(claveGrafica, serie, g);
 
         // mínimo, media y máximo: solo con lo medido (lo aproximado no cuenta)
         DoubleSummaryStatistics resumen = new DoubleSummaryStatistics();
@@ -296,14 +338,11 @@ public class ZonaActivity extends AppCompatActivity {
             }
         }
 
-        Ui.nota(c, "Media cada " + (dia ? "30 minutos" : "3 horas") + ". Línea de puntos: hueco corto (hasta 2 h) aproximado; "
-                + "no cuenta en mínimo, media y máximo. Tramos grises: ratos más largos sin ningún sensor, que no se rellenan.");
         Ui.nota(c, getString(com.nodia.respira.R.string.nota_privacidad_mapa));
     }
 
     // Controles de navegación locales: no solicitan series ni recalculan estadísticas.
     private void agregarControlesGrafica(LinearLayout card, GraficaView grafica) {
-        Ui.nota(card, "Separa dos dedos para ampliar la gráfica. Arrastra horizontalmente para desplazarte.");
         LinearLayout fila = new LinearLayout(this);
         fila.setOrientation(LinearLayout.HORIZONTAL);
         fila.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -312,18 +351,71 @@ public class ZonaActivity extends AppCompatActivity {
         visible.setMinLines(2); // Reserva espacio para que el rango no desplace la gráfica al ampliar.
         TextView aumento = Ui.texto(fila, "1.0×", 13, true, com.nodia.respira.R.color.tinta);
         aumento.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        MaterialButton restaurar = Ui.boton(fila, "Restablecer vista", Ui.BOTON_TEXTO, v -> grafica.restablecerVista());
-        restaurar.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        MaterialButton menos = Ui.boton(fila, "−", Ui.BOTON_TEXTO, v -> grafica.zoomConBoton(.5));
+        MaterialButton mas = Ui.boton(fila, "+", Ui.BOTON_TEXTO, v -> grafica.zoomConBoton(2));
+        menos.setContentDescription("Reducir gráfica");
+        mas.setContentDescription("Ampliar gráfica");
+        for (MaterialButton b : new MaterialButton[]{menos, mas}) {
+            b.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 48), -2));
+            b.setPadding(0, 0, 0, 0);
+            b.setMinHeight(Ui.dp(this, 48));
+        }
+        MaterialButton restaurar = Ui.boton(card, "Restablecer vista", Ui.BOTON_TEXTO, v -> grafica.restablecerVista());
+        restaurar.setContentDescription("Restablecer vista completa");
+        restaurar.setMinHeight(Ui.dp(this, 48));
         grafica.alCambiarVentana(ventana -> {
-            String rango = ventana == null || ventana.esCompleta() ? "Vista visible: periodo completo"
-                    : "Vista visible: " + franja(ventana.visibleDesde(), ventana.visibleHasta());
+            String rango = ventana == null ? "Horario no disponible"
+                    : "Vista: " + PresentacionGrafica.franja(ventana.visibleDesde(), ventana.visibleHasta());
             if (!rango.contentEquals(visible.getText())) visible.setText(rango);
             String zoom = String.format(java.util.Locale.US, "%.1f×", ventana == null ? 1 : ventana.aumento());
             if (!zoom.contentEquals(aumento.getText())) aumento.setText(zoom);
             aumento.setContentDescription("Zoom " + zoom);
             restaurar.setEnabled(ventana != null && !ventana.esCompleta());
+            menos.setEnabled(ventana != null && !ventana.esCompleta());
+            mas.setEnabled(ventana != null && ventana.duracionVisible() > ventana.duracionMinima());
         });
+    }
+
+    /** Corrección local: el resumen largo ya no consume todo el ancho de una fila con peso. */
+    static void agregarMedia24h(LinearLayout padre, String valor) {
+        LinearLayout bloque = new LinearLayout(padre.getContext());
+        bloque.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(padre.getContext(), 16);
+        bloque.setPadding(p, 0, p, p);
+        padre.addView(bloque, new LinearLayout.LayoutParams(-1, -2));
+        Ui.texto(bloque, "Media de las últimas 24 h", 14, false, com.nodia.respira.R.color.tinta_2);
+        Ui.texto(bloque, valor, 16, true, com.nodia.respira.R.color.tinta);
+    }
+
+    private void mostrarAyudaGrafica() {
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Cómo leer la gráfica")
+                .setMessage("La línea muestra medias por intervalo. P1–P3 son picos de lecturas individuales: "
+                        + "pueden superar la curva de medias. A1–An identifican las alertas de la lista.\n\n"
+                        + "Las bandas horizontales verde, amarilla y roja indican niveles Bajo, Medio y Alto. "
+                        + "Las franjas verticales cálidas indican intervalos de alerta Alto; sus extremos proceden del servidor.\n\n"
+                        + "Trazo discontinuo: datos simulados. La consulta indica el origen disponible, "
+                        + "incluido mixto o desconocido. Puntos: aproximaciones por interpolación, no lecturas reales. "
+                        + "Huecos grises: sin mediciones, nunca cero.\n\n"
+                        + "Amplía con dos dedos o con +/−. Arrastra horizontalmente cuando esté ampliada. "
+                        + "Arrastra verticalmente para recorrer la página. Restablecer vista recupera todo el periodo. "
+                        + "El zoom solo separa los datos existentes; no obtiene más mediciones.\n\n"
+                        + "Toca puntos, picos, franjas o sus horas para consultarlos. Si coinciden, elige un candidato. "
+                        + "Consultar datos / alternativas permite acceder también con TalkBack. "
+                        + "Ver detalle conserva segundos y UTC. Horario: Europe/Madrid. "
+                        + "Las estadísticas siempre corresponden al periodo completo.")
+                .setPositiveButton("Entendido", null).show();
+    }
+
+    private void conservarGrafica() {
+        if (graficaActual != null) estadoGrafica.guardar(claveGrafica, serieGrafica, graficaActual);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        conservarGrafica();
+        out.putString("graficaMagnitud", magnitud.name());
+        out.putBoolean("graficaDia", dia);
+        super.onSaveInstanceState(out);
     }
 
     // --------------------------------------------------------------

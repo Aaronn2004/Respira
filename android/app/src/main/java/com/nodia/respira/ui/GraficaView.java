@@ -44,6 +44,7 @@ public class GraficaView extends View {
     private Serie serie;
     private VentanaGrafica ventana;
     private boolean reservarReferencias;
+    private int altoReferencias;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private List<List<ReferenciasGrafica.Etiqueta>> paginas = new ArrayList<>();
     private int paginaReferencias;
@@ -61,6 +62,58 @@ public class GraficaView extends View {
     private float anchoMarcas = -1, etiquetaMarcas = -1;
     private List<GraficaHistorica.Marca> marcasCache = new ArrayList<>();
     private long duracionDensidad;
+    private boolean referenciasExpandidas, tocando;
+    private Runnable alCambiarConsulta;
+
+    public SeleccionGrafica seleccionActual() { return seleccion; }
+    public void alCambiarConsulta(Runnable callback) { alCambiarConsulta = callback; }
+    private void notificarConsulta() { if (alCambiarConsulta != null) alCambiarConsulta.run(); }
+    public boolean consultaSuspendida() { return tocando; }
+    public boolean referenciasExpandidas() { return referenciasExpandidas; }
+    public void expandirReferencias(boolean expandir) {
+        if (referenciasExpandidas == expandir) return;
+        referenciasExpandidas = expandir;
+        totalNotificado = -1;
+        zonasTactiles.clear();
+        requestLayout(); // Solo por una acción explícita, nunca durante los gestos.
+        invalidate();
+    }
+    public void zoomConBoton(double factor) {
+        gestos.cancelar();
+        if (ventana != null) mostrarVentana(ventana.zoom(factor, .5));
+    }
+
+    /** Coordenada del mismo dato resaltado, sin alterar el modelo ni mover los marcadores. */
+    float[] anclaConsulta() {
+        if (areaDatos.isEmpty() || !PresentacionGrafica.visible(seleccion, ventana)) return null;
+        double[] limites = GraficaHistorica.limites(serie, magnitud);
+        float y = areaDatos.centerY();
+        if (seleccion.valor != null && seleccion.tipo != SeleccionGrafica.Tipo.ALERTA && limites != null)
+            y = (float) (areaDatos.bottom - (seleccion.valor - limites[0]) / (limites[1] - limites[0]) * areaDatos.height());
+        return new float[]{xTemporal(PresentacionGrafica.ancla(seleccion, serie, ventana)), y};
+    }
+
+    List<double[]> obstaculosConsulta() {
+        List<double[]> rectangulos = new ArrayList<>();
+        for (ZonaTactil zona : zonasTactiles) {
+            if (zona.dato != null && seleccion != null && zona.dato.id().equals(seleccion.id())) continue;
+            rectangulos.add(new double[]{zona.rect.left, zona.rect.top, zona.rect.right, zona.rect.bottom});
+        }
+        double[] limites = GraficaHistorica.limites(serie, magnitud);
+        if (limites != null && ventana != null) for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie, ventana)) {
+            float x = xTemporal(pico.evento.desde);
+            double y = areaDatos.bottom - (pico.evento.valor - limites[0]) / (limites[1] - limites[0]) * areaDatos.height();
+            int r = Ui.dp(getContext(), 8);
+            rectangulos.add(new double[]{x - r, y - r, x + r, y + r});
+        }
+        rectangulos.add(new double[]{areaDatos.left, areaDatos.bottom, areaDatos.right, getHeight()});
+        return rectangulos;
+    }
+
+    public void consultarAlternativas() {
+        consultaTactil = false;
+        performClick(); // Vía accesible: todos los elementos visibles, incluidos los coincidentes.
+    }
 
     private List<GraficaHistorica.Marca> marcasTemporales(float ancho, float etiqueta) {
         if (ventana != ventanaMarcas || ancho != anchoMarcas || etiqueta != etiquetaMarcas) {
@@ -87,6 +140,7 @@ public class GraficaView extends View {
     public void seleccionar(SeleccionGrafica dato) {
         seleccion = dato;
         invalidate(); // La selección no cambia las dimensiones de la gráfica.
+        notificarConsulta();
     }
 
     public void alCambiarVentana(Consumer<VentanaGrafica> callback) {
@@ -110,7 +164,8 @@ public class GraficaView extends View {
         paginaReferencias = 0;
         zonasTactiles.clear();
         actualizarReferencias(getWidth());
-        if (alCambiarVentana != null) alCambiarVentana.accept(ventana);
+        if (!tocando && alCambiarVentana != null) alCambiarVentana.accept(ventana);
+        notificarConsulta();
         postInvalidateOnAnimation();
     }
 
@@ -133,12 +188,30 @@ public class GraficaView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        return gestos.tocar(event, dentroDelArea(event.getX(), event.getY()) || sobreRotulo(event.getX(), event.getY()));
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            tocando = true;
+            notificarConsulta();
+        }
+        boolean consumido = gestos.tocar(event, dentroDelArea(event.getX(), event.getY()) || sobreRotulo(event.getX(), event.getY()));
+        if (!consumido || event.getActionMasked() == MotionEvent.ACTION_UP
+                || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            tocando = false;
+            actualizarReferencias(getWidth());
+            if (alCambiarVentana != null) alCambiarVentana.accept(ventana);
+            notificarConsulta();
+        }
+        return consumido;
     }
 
     @Override protected void onDetachedFromWindow() {
         gestos.cancelar();
+        tocando = false;
         super.onDetachedFromWindow();
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        post(this::notificarConsulta);
     }
 
     @Override
@@ -152,7 +225,7 @@ public class GraficaView extends View {
             }
             // Un rótulo identifica explícitamente un evento; no se confunde con el fondo bajo su texto.
             if (candidatos.isEmpty()) {
-                for (SeleccionGrafica dato : SeleccionGrafica.candidatos(serie, magnitud, ventana,
+                for (SeleccionGrafica dato : SeleccionGrafica.resolver(serie, magnitud, ventana,
                         toqueX - areaDatos.left, toqueY - areaDatos.top, areaDatos.width(), areaDatos.height(),
                         Ui.dp(getContext(), 16))) SeleccionGrafica.agregar(candidatos, dato);
             }
@@ -246,6 +319,8 @@ public class GraficaView extends View {
         this.datos = serie.valores;
         this.aprox = serie.aprox == null || serie.aprox.length != datos.length ? new Double[datos.length] : serie.aprox;
         this.magnitud = m;
+        tocando = false;
+        referenciasExpandidas = false;
         paginaReferencias = 0;
         totalNotificado = -1;
         StringBuilder descripcion = new StringBuilder("Gráfica de " + m.nombre + ". Línea: medias por intervalo.");
@@ -267,6 +342,7 @@ public class GraficaView extends View {
         requestLayout();
         invalidate();
         if (alCambiarVentana != null) alCambiarVentana.accept(ventana);
+        notificarConsulta();
     }
 
     // --------------------------------------------------------------
@@ -278,20 +354,36 @@ public class GraficaView extends View {
     @Override
     protected void onMeasure(int w, int h) {
         int ancho = MeasureSpec.getSize(w);
+        medirEspacioReferencias(ancho);
         actualizarReferencias(ancho);
-        setMeasuredDimension(ancho, Ui.dp(getContext(), reservarReferencias ? 342 : 230));
+        setMeasuredDimension(ancho, Ui.dp(getContext(), 230 + altoReferencias));
+    }
+
+    private void medirEspacioReferencias(int ancho) {
+        double util = ancho - Ui.dp(getContext(), 48);
+        Paint texto = textoReferencia();
+        // Reserva igual espacio aunque los eventos queden fuera de la ventana visible.
+        List<List<ReferenciasGrafica.Etiqueta>> completas = serie == null || !referenciasExpandidas
+                ? java.util.Collections.emptyList() : ReferenciasGrafica.paginas(
+                ReferenciasGrafica.eventos(serie, util, Ui.dp(getContext(), 48)),
+                util, texto::measureText, Ui.dp(getContext(), 4));
+        reservarReferencias = !completas.isEmpty();
+        int filas = 0;
+        for (List<ReferenciasGrafica.Etiqueta> grupo : completas)
+            for (ReferenciasGrafica.Etiqueta e : grupo) filas = Math.max(filas, e.fila + 1);
+        // Un inicio–fin agrupado puede separarse al ampliar. Reserva sus dos filas sin saltos.
+        if (reservarReferencias && (serie.picos.size() > 1 || !serie.alertas.isEmpty())) filas = 2;
+        altoReferencias = reservarReferencias ? 12 + filas * 50 : 0;
     }
 
     private void actualizarReferencias(int ancho) {
         double util = ancho - Ui.dp(getContext(), 48);
         Paint texto = textoReferencia();
-        // Reserva igual espacio aunque los eventos queden fuera de la ventana visible.
-        reservarReferencias = serie != null && !ReferenciasGrafica.eventos(serie, util, Ui.dp(getContext(), 48)).isEmpty();
         paginas = serie == null ? new ArrayList<>() : ReferenciasGrafica.paginas(
                 ReferenciasGrafica.eventos(serie, ventana, util, Ui.dp(getContext(), 48)),
                 util, texto::measureText, Ui.dp(getContext(), 4));
         paginaReferencias = Math.min(paginaReferencias, Math.max(0, paginas.size() - 1));
-        if (totalNotificado != paginas.size()) {
+        if (!tocando && totalNotificado != paginas.size()) {
             totalNotificado = paginas.size();
             post(() -> {
                 if (alCambiarReferencias != null) alCambiarReferencias.accept(paginaReferencias, paginas.size());
@@ -318,7 +410,7 @@ public class GraficaView extends View {
         float w = getWidth(), h = getHeight();
         // Solo se usa el recorte de las franjas; ya no se dibujan rótulos En Alto arriba.
         List<GraficaHistorica.Alto> altos = GraficaHistorica.altos(serie, ventana, 1, 1);
-        float x0 = Ui.dp(c, 40), y0 = h - Ui.dp(c, reservarReferencias ? 150 : 38),
+        float x0 = Ui.dp(c, 40), y0 = h - Ui.dp(c, 38 + altoReferencias),
                 arriba = Ui.dp(c, 10), dcha = w - Ui.dp(c, 8);
         if (dcha <= x0) return;
         areaDatos.set(x0, arriba, dcha, y0);
@@ -405,7 +497,7 @@ public class GraficaView extends View {
         }
 
         // Referencias de la página actual: la proyección vertical conserva el instante del evento.
-        List<ReferenciasGrafica.Etiqueta> referencias = paginas.isEmpty()
+        List<ReferenciasGrafica.Etiqueta> referencias = !referenciasExpandidas || paginas.isEmpty()
                 ? new ArrayList<>() : paginas.get(paginaReferencias);
         Paint proyeccion = new Paint(Paint.ANTI_ALIAS_FLAG);
         proyeccion.setStrokeWidth(Ui.dp(c, 1));

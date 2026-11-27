@@ -60,7 +60,9 @@ public class GraficaConsultaTest {
                 vista.seleccionar(datos.get(0));
                 consultas.incrementAndGet();
             });
-            float x = vista.getWidth() / 2f, y = Ui.dp(vista.getContext(), 60);
+            float x = vista.getWidth() / 2f;
+            float arriba = Ui.dp(vista.getContext(), 10), abajo = vista.getHeight() - Ui.dp(vista.getContext(), 38);
+            float y = (float) (abajo - (.05 - .036) / (.0972 - .036) * (abajo - arriba));
             enviar(vista, MotionEvent.ACTION_DOWN, x, y);
             enviar(vista, MotionEvent.ACTION_UP, x, y);
             assertEquals(1, consultas.get());
@@ -97,7 +99,7 @@ public class GraficaConsultaTest {
         });
     }
 
-    @Test public void bordeDerechoIncluyeElUltimoIntervalo() {
+    @Test public void bordeDerechoLejosDeCurvaNoInventaSeleccionYAlternativasIncluyenUltimo() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             GraficaView vista = grafica();
             AtomicInteger indice = new AtomicInteger(-1);
@@ -105,6 +107,8 @@ public class GraficaConsultaTest {
             float x = vista.getWidth() - Ui.dp(vista.getContext(), 8), y = Ui.dp(vista.getContext(), 20);
             enviar(vista, MotionEvent.ACTION_DOWN, x, y);
             enviar(vista, MotionEvent.ACTION_UP, x, y);
+            assertEquals(-1, indice.get()); // Fase 5: no elegir una media lejana bajo un toque vacío.
+            vista.consultarAlternativas();
             assertEquals(47, indice.get());
         });
     }

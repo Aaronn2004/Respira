@@ -33,14 +33,18 @@ public final class DetalleGrafica {
         String fechas = s.tipo == SeleccionGrafica.Tipo.PICO
                 ? "Instante: " + fecha(s.desde)
                 : "Inicio: " + fecha(s.desde) + "\nFin: " + fecha(s.hasta);
-        if (s.tipo == SeleccionGrafica.Tipo.AUSENTE) return fechas + "\nSin mediciones disponibles";
+        return fechas + "\n" + contenido(s, m);
+    }
+
+    static String contenido(SeleccionGrafica s, Magnitud m) {
+        if (s.tipo == SeleccionGrafica.Tipo.AUSENTE) return "Sin mediciones disponibles";
         String concepto = s.tipo == SeleccionGrafica.Tipo.ALERTA ? "Máximo de las medias"
                 : s.tipo == SeleccionGrafica.Tipo.MEDIA ? "Valor medio"
                 : s.tipo == SeleccionGrafica.Tipo.APROXIMACION ? "Valor aproximado" : "Lectura del pico";
         String valor = s.valor == null ? "No disponible" : m.formatear(s.valor) + " " + m.unidad;
         String origen = s.tipo == SeleccionGrafica.Tipo.APROXIMACION
                 ? "Aproximado por interpolación; no es una medición" : origen(s.origen);
-        return fechas + "\n" + concepto + ": " + valor + "\nNivel: " + nivel(s.nivel)
+        return concepto + ": " + valor + "\nNivel: " + nivel(s.nivel)
                 + "\nOrigen: " + origen;
     }
 
