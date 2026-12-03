@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="recuperar_correo" type="id" />
+    <item name="recuperar_enviar" type="id" />
+    <string name="recuperar_titulo">Recuperar contraseña</string>
+    <string name="recuperar_acceso_login">¿Has olvidado tu contraseña?</string>
+    <string name="recuperar_explicacion">Introduce el correo electrónico asociado a tu cuenta. Cuando esté disponible el envío, podrás solicitar un enlace para restablecer tu contraseña.</string>
+    <string name="recuperar_correo_etiqueta">Correo electrónico</string>
+    <string name="recuperar_correo_cuenta">Este es el correo de tu cuenta actual. No se puede editar desde Mi cuenta.</string>
+    <string name="recuperar_pendiente">Envío pendiente de integración. Esta pantalla todavía no envía correos ni cambia tu contraseña. No modifica tu sesión.</string>
+    <string name="recuperar_enviar_texto">Enviar enlace</string>
+    <string name="recuperar_enviar_descripcion">Enviar enlace. No disponible: pendiente de integración.</string>
+    <string name="recuperar_volver">Volver</string>
+    <string name="recuperar_error_vacio">Escribe el correo de tu cuenta.</string>
+    <string name="recuperar_error_formato">El correo no tiene un formato válido. Ejemplo: nombre@correo.es</string>
+    <string name="recuperar_error_largo">El correo debe tener como máximo 120 caracteres.</string>
+</resources>

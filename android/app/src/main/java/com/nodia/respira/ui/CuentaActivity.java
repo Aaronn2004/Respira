@@ -58,6 +58,9 @@ public class CuentaActivity extends AppCompatActivity {
         Repositorio.Cuenta cuenta = repo.cuenta();
         Ui.valor(datos, "Puntos", String.valueOf(cuenta == null ? 0 : cuenta.puntos));
 
+        Ui.boton(c, getString(R.string.recuperar_titulo), Ui.BOTON_TEXTO,
+                v -> RecuperarActivity.abrirDesdeCuenta(this));
+
         Ui.boton(c, "Cerrar sesión", Ui.BOTON_BORDE, v -> {
             ServicioEscuharBeacons.detener(this);
             repo.cerrarSesion();
