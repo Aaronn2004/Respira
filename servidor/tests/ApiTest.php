@@ -13,6 +13,7 @@
 
 require_once __DIR__ . '/bd_prueba.php';
 require_once __DIR__ . '/../logica/Logica.php';
+require_once __DIR__ . '/proceso_prueba.php';
 
 $fichero = tempnam(sys_get_temp_dir(), 'respira_api_');
 $bdp = crearBDPrueba('sqlite:' . $fichero);
@@ -22,13 +23,7 @@ crearUsuario($bdp, 'A-0003', 'reparto', 'reparto@ayto.es', 'Reparto2026!', ['nom
 $bdp = null;
 $correo = tempnam(sys_get_temp_dir(), 'respira_correo_');
 
-$puerto = 18000 + random_int(0, 999);
-$raiz = realpath(__DIR__ . '/..');
-$cmd = sprintf('RESPIRA_CORREO_ARCHIVO=%s RESPIRA_DSN=%s %s -S 127.0.0.1:%d -t %s > /dev/null 2>&1 & echo $!',
-    escapeshellarg($correo), escapeshellarg('sqlite:' . $fichero), escapeshellarg(PHP_BINARY), $puerto, escapeshellarg($raiz));
-$pid = (int) shell_exec($cmd);
-usleep(600000);
-$BASE = "http://127.0.0.1:$puerto/api/index.php";
+[$proceso, $BASE] = iniciarServidorPrueba('sqlite:' . $fichero, ['RESPIRA_CORREO_ARCHIVO' => $correo]);
 
 // --------------------------------------------------------------
 // # effects: realiza una petición HTTP al servidor de pruebas.
@@ -234,7 +229,7 @@ try {
         igual([200, 3], [$c, count(array_filter($l, fn($g) => $g['stock'] > 0))]);
         igual(409, pedir('POST', '/canjes', ['regalo' => 'g2'], $TOK['lucia'])[0]);
     });
-    prueba('trabajador: alta y acceso directo; no se puede cambiar ni recuperar la contraseña', function () use (&$TOK) {
+    prueba('trabajador: acceso directo; sin cambio inicial y recuperación desactivada sin transporte', function () use (&$TOK) {
         $datos = ['nombre' => 'Pablo Sanz Gil', 'email' => 'psanz@ayto.es', 'num_empleado' => '104233', 'servicio' => 'Limpieza viaria'];
         [$c, $j] = pedir('POST', '/panel/trabajadores', $datos + ['clave' => 'corta'], $TOK['admin']);
         igual([400, ['clave']], [$c, array_keys($j['errores'])]);
@@ -245,7 +240,7 @@ try {
         igual(201, $c);
         igual(200, pedir('GET', '/yo', null, $s['token'])[0]);
         igual(404, pedir('PUT', '/yo/clave', ['clave' => 'Personal2468!'], $s['token'])[0]);
-        igual(404, pedir('POST', '/recuperaciones', ['email' => 'psanz@ayto.es'])[0]);
+        igual(503, pedir('POST', '/recuperaciones', ['email' => 'psanz@ayto.es'])[0], 'sin transporte configurado');
         igual(404, pedir('POST', '/panel/trabajadores/T-0001/enlace', [], $TOK['admin'])[0], 'la ruta de reenviar ya no existe');
     });
     prueba('aviso emitido: se registra una vez y el historial lo devuelve sin identidad de usuario', function () use (&$TOK) {
@@ -276,7 +271,8 @@ try {
         cierto(strpos($h['Access-Control-Allow-Methods'], 'DELETE') !== false, 'métodos');
     });
 } finally {
-    exec("kill $pid");
+    proc_terminate($proceso);
+    proc_close($proceso);
     @unlink($fichero);
     @unlink($correo);
 }

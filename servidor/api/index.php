@@ -23,6 +23,7 @@ require_once __DIR__ . '/../logica/Puntos.php';
 require_once __DIR__ . '/../logica/Comunidad.php';
 require_once __DIR__ . '/../logica/Flota.php';
 require_once __DIR__ . '/../logica/Simulador.php';
+require_once __DIR__ . '/recuperacion.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -133,6 +134,10 @@ $p = $ruta === '/' ? [] : explode('/', trim($ruta, '/'));
 $n = count($p);
 
 try {
+    // Recuperación tiene configuración propia: no arranca el simulador ni carga api/config.php.
+    if (($p[0] ?? '') === 'recuperaciones') {
+        atenderRecuperacion($ruta, $metodo);
+    }
     $cfg = config();
     $bd = $cfg['pdo'];
     $pre = $cfg['prefijo'] ?? '';
@@ -332,6 +337,10 @@ try {
 } catch (DemasiadasException $e) {
     responder(429, ['error' => $e->getMessage()]);
 } catch (Throwable $e) {
-    error_log('[Respira] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+    if (($p[0] ?? '') === 'recuperaciones') {
+        error_log('[Respira] Fallo interno de recuperación (' . get_class($e) . ')');
+    } else {
+        error_log('[Respira] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+    }
     responder(500, ['error' => 'Error del servidor']);
 }

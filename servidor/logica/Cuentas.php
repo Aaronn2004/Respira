@@ -18,6 +18,7 @@
 // # tipos: Base.php (Valor, Registro, Ausente, Error y capacidades lógicas).
 
 require_once __DIR__ . '/Base.php';
+require_once __DIR__ . '/TransaccionAutenticacion.php';
 require_once __DIR__ . '/Logica.php';   // MAGNITUDES y RANGO (alertas)
 
 // Base <--- Cuentas
@@ -243,9 +244,10 @@ class Cuentas extends Base {
         $dura = $cliente === 'web' ? self::SESION_WEB_MS : self::SESION_APP_MS;
         $this->ejecutar("INSERT INTO {$this->p}token (token_hash, usuario_id, tipo, caduca) VALUES (?, ?, ?, ?)",
             [self::hashToken($token), $u['id'], $cliente, self::fechaBD($ahora + $dura)]);
-        // limpieza de sesiones caducadas (de paso). Los enlaces caducados se
-        // quedan hasta que se pide otro, para poder decir «ha caducado».
-        $this->ejecutar("DELETE FROM {$this->p}token WHERE tipo IN ('app', 'web') AND caduca < ?", [self::fechaBD($ahora)]);
+        // Solo la cuenta bloqueada: evita adquirir bloqueos de sesiones de otros usuarios.
+        // Los enlaces caducados se limpian al solicitar otra recuperación.
+        $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ? AND tipo IN ('app', 'web') AND caduca < ?",
+            [$u['id'], self::fechaBD($ahora)]);
         return $token;
     }
 
@@ -265,12 +267,16 @@ class Cuentas extends Base {
         if (strlen($m) > 120 || !self::esEmail($m)) {
             throw new NoAutorizadoException($mensaje);
         }
-        $u = $this->fila("SELECT * FROM {$this->p}usuario WHERE email = ?", [$m]);
-        if (!$u || !password_verify($clave, $u['clave_hash'])) {
-            throw new NoAutorizadoException($mensaje);
-        }
-        $this->validarCliente($u, $cliente);
-        return ['token' => $this->abrirSesion($u, $cliente), 'usuario' => $this->perfil($u)];
+        return TransaccionAutenticacion::ejecutar($this->bd, function () use ($m, $clave, $cliente, $mensaje) {
+            // Mismo bloqueo que restablecer(): verificar e insertar la sesión son indivisibles.
+            $u = $this->fila("SELECT * FROM {$this->p}usuario WHERE email = ?"
+                . TransaccionAutenticacion::bloqueo($this->bd), [$m]);
+            if (!$u || !password_verify($clave, $u['clave_hash'])) {
+                throw new NoAutorizadoException($mensaje);
+            }
+            $this->validarCliente($u, $cliente);
+            return ['token' => $this->abrirSesion($u, $cliente), 'usuario' => $this->perfil($u)];
+        });
     }
 
     // --------------------------------------------------------------
