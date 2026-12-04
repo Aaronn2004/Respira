@@ -27,7 +27,7 @@ function iniciarServidorPrueba(string $dsn, array $extras = []): array {
     // Fuerza aislamiento incluso si el entorno del desarrollador tiene variables de producción.
     $env = array_merge(getenv(), ['RESPIRA_DSN' => $dsn, 'RESPIRA_PREFIJO' => '', 'RESPIRA_SIMULACION' => '0',
         'RESPIRA_RECUPERACION_MODO' => '', 'RESPIRA_RECUPERACION_CONFIG' => '', 'RESPIRA_RECUPERACION_ACTIVA' => '',
-        'RESPIRA_CORREO_ARCHIVO' => $nulo], $extras);
+        'RESPIRA_CORREO_ARCHIVO' => $nulo, 'RESPIRA_ENLACES_LIMITES_DIR' => directorioRecuperacionPrueba()], $extras);
     $proceso = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $nulo, 'w'], 2 => ['file', $nulo, 'w']], $pipes, null, $env);
     if (!is_resource($proceso)) {
         throw new RuntimeException('No se pudo iniciar PHP local.');

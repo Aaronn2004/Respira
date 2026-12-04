@@ -13,6 +13,13 @@ final class Recuperacion extends Base {
     private $url;
     private $programar;
 
+    /** Dominio exclusivo del autorrestablecimiento; sin fallback al hash de enlaces de alta.
+     * El token público conserva sus 32 bytes aleatorios y la tabla conserva su esquema.
+     */
+    public static function hashToken(string $token): string {
+        return hash('sha256', "respira:recuperacion:v1\0" . $token);
+    }
+
     /** correo(para, asunto, texto, html): bool. Los emisores de tres argumentos siguen siendo válidos. */
     public function __construct(PDO $bd, LimiteRecuperacion $limite, callable $correo,
         string $url, string $prefijo = '', ?callable $reloj = null, ?callable $programar = null) {
@@ -57,7 +64,7 @@ final class Recuperacion extends Base {
             throw new DatosNoValidosException('Solicitud de recuperación no válida.');
         }
         $token = bin2hex(random_bytes(32));
-        $hash = Cuentas::hashToken($token);
+        $hash = self::hashToken($token);
         $id = TransaccionAutenticacion::ejecutar($this->bd, function () use ($email, $hash) {
             $u = $this->fila("SELECT id FROM {$this->p}usuario WHERE email = ?"
                 . TransaccionAutenticacion::bloqueo($this->bd), [$email]);
@@ -88,7 +95,7 @@ final class Recuperacion extends Base {
     }
 
     private function limitarToken(string $token, string $ip): string {
-        $hash = Cuentas::hashToken($token);
+        $hash = self::hashToken($token);
         $this->limite->exigir([
             ['token-ip:' . $ip, 30, 15 * 60000],
             ['token-intentos:' . $hash, 10, 15 * 60000],

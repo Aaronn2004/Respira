@@ -37,7 +37,7 @@ prueba('correo conocido y desconocido: misma respuesta; hash, enlace fiable y TT
     igual(1, count($s->mensajes));
     $t = tokenDeMensaje($s);
     $fila = $bd->query('SELECT * FROM token')->fetch(PDO::FETCH_ASSOC);
-    cierto(hash_equals(Cuentas::hashToken($t), $fila['token_hash']), 'solo hash almacenado');
+    cierto(hash_equals(Recuperacion::hashToken($t), $fila['token_hash']), 'solo hash del propósito almacenado');
     igual(Base::fechaBD($s->ahora + Base::HORA_MS), $fila['caduca']);
     cierto(strpos($s->mensajes[0][2], 'https://respira.example.test/restablecer#token=') !== false);
     igual(['valido' => true], $r->validar($t, 'ip1'));
@@ -179,6 +179,76 @@ prueba('URL fiable: rechaza HTTP remoto, credenciales, query y fragmento', funct
             new Recuperacion($bd, new LimiteRecuperacion($dir . '/url.json'), function () { return true; }, $url);
         });
     }
+});
+
+prueba('propósitos separados: recuperación de cualquier rol nunca entra por enlaces de alta', function () {
+    foreach (['vecino', 'trabajador', 'admin', 'tecnico', 'reparto'] as $rol) {
+        [$bd, $r, $s, $c] = escenarioRecuperacion($rol);
+        $r->solicitar('persona@example.test', 'ip1');
+        $token = tokenDeMensaje($s);
+        cierto(Recuperacion::hashToken($token) !== Cuentas::hashToken($token));
+        igual(['estado' => 'no_valido'], $c->verEnlace($token));
+        lanza(NoEncontradoException::class, function () use ($c, $token) { $c->usarEnlace($token, 'NuevaSegura2027!'); });
+        igual(true, $r->validar($token, 'ip1')['valido']);
+        cierto(password_verify('Anterior2026!', $c->usuarioPorId('U-10001')['clave_hash']));
+    }
+});
+
+prueba('enlace legado de trabajador: conserva formato/48 h, rechaza consumo público y caduca en el límite exacto', function () {
+    [$bd, $r, $s, $c] = escenarioRecuperacion('trabajador');
+    $t = bin2hex(random_bytes(32));
+    $bd->prepare("INSERT INTO token VALUES (?, 'U-10001', 'recuperar', ?)")
+        ->execute([Cuentas::hashToken($t), Base::fechaBD($s->ahora + Cuentas::ENLACE_ALTA_MS)]);
+    lanza(DatosNoValidosException::class, function () use ($r, $t) { $r->validar($t, 'ip1'); });
+    lanza(DatosNoValidosException::class, function () use ($r, $t) { $r->restablecer($t, 'NuevaSegura2027!', 'NuevaSegura2027!', 'ip1'); });
+    $s->ahora += Cuentas::ENLACE_ALTA_MS - 1;
+    igual('valido', $c->verEnlace($t)['estado']);
+    $s->ahora++;
+    igual('caducado', $c->verEnlace($t)['estado']);
+    lanza(ConflictoException::class, function () use ($c, $t) { $c->usarEnlace($t, 'NuevaSegura2027!'); });
+});
+
+prueba('enlace legado: la caducidad se vuelve a comprobar dentro de la transacción', function () {
+    [$bd, , $s] = escenarioRecuperacion('trabajador');
+    $t = bin2hex(random_bytes(32));
+    $bd->prepare("INSERT INTO token VALUES (?, 'U-10001', 'recuperar', ?)")
+        ->execute([Cuentas::hashToken($t), Base::fechaBD($s->ahora + Cuentas::ENLACE_ALTA_MS)]);
+    $lecturas = 0;
+    $c = new Cuentas($bd, '', function () use ($s, &$lecturas) {
+        return $s->ahora + ($lecturas++ === 0 ? 0 : Cuentas::ENLACE_ALTA_MS);
+    });
+    lanza(ConflictoException::class, function () use ($c, $t) { $c->usarEnlace($t, 'NuevaSegura2027!'); });
+    cierto(password_verify('Anterior2026!', $c->usuarioPorId('U-10001')['clave_hash']));
+    igual(1, (int) $bd->query('SELECT COUNT(*) FROM token')->fetchColumn());
+});
+
+prueba('enlace legado: no acepta otros roles ni sesiones; rollback conserva clave y tokens', function () {
+    [$bd, $r, $s, $c] = escenarioRecuperacion('trabajador');
+    $sesion = $c->iniciarSesion('persona@example.test', 'Anterior2026!', 'app')['token'];
+    igual('no_valido', $c->verEnlace($sesion)['estado']);
+    $t = bin2hex(random_bytes(32));
+    $bd->prepare("INSERT INTO token VALUES (?, 'U-10001', 'recuperar', ?)")
+        ->execute([Cuentas::hashToken($t), Base::fechaBD($s->ahora + Cuentas::ENLACE_ALTA_MS)]);
+    $bd->exec("UPDATE usuario SET rol='vecino' WHERE id='U-10001'");
+    igual('no_valido', $c->verEnlace($t)['estado']);
+    $bd->exec("UPDATE usuario SET rol='trabajador' WHERE id='U-10001'");
+    $bd->exec("CREATE TRIGGER bloquear_borrado BEFORE DELETE ON token BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END");
+    lanza(PDOException::class, function () use ($c, $t) { $c->usarEnlace($t, 'NuevaSegura2027!'); });
+    igual('valido', $c->verEnlace($t)['estado']);
+    cierto($c->usuarioDeSesion($sesion) !== null);
+    cierto(password_verify('Anterior2026!', $c->usuarioPorId('U-10001')['clave_hash']));
+});
+
+prueba('alta: fallo del emisor mantiene cuenta activa, rol, enlace y correo_enviado=false', function () {
+    [$bd, $r, $s, , $dir] = escenarioRecuperacion();
+    crearUsuario($bd, 'A-0001', 'admin', 'admin@example.test', 'Admin2026!');
+    $c = new Cuentas($bd, '', function () use ($s) { return $s->ahora; }, function () { return false; });
+    $alta = $c->altaTrabajador($c->usuarioPorId('A-0001'), 'Persona Municipal', 'trabajador@example.test',
+        '123456', 'Movilidad', 'Inicial2026!', null, 'https://respira.example.test/web');
+    igual(false, $alta['correo_enviado']);
+    igual('trabajador', $c->iniciarSesion('trabajador@example.test', 'Inicial2026!', 'app')['usuario']['rol']);
+    igual(1, (int) $bd->query("SELECT COUNT(*) FROM empleado")->fetchColumn());
+    igual(1, (int) $bd->query("SELECT COUNT(*) FROM token WHERE tipo='recuperar'")->fetchColumn());
 });
 
 // Los casos concurrentes ejecutan dos procesos PHP y conexiones SQLite independientes.

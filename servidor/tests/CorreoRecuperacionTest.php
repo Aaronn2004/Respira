@@ -75,13 +75,24 @@ prueba('PHPMailer real: MIME multipart, remitente, destinatario, asunto y TLS es
     igual(0, $mail->SMTPDebug);
     cierto($mail->SMTPAuth && $mail->cerrado);
 });
+prueba('alta: texto plano y SMTPS 465 mediante el mismo adaptador, sin sockets', function () {
+    $mail = new MailerCapturado(true);
+    $cfg = array_merge(smtpFicticio(), ['puerto' => 465, 'cifrado' => 'smtps']);
+    $emisor = new CorreoRecuperacionSmtp($cfg, function () use ($mail) { return $mail; });
+    cierto($emisor('trabajador@example.test', 'Tu cuenta de Respira', 'Enlace de prueba; caduca en 48 horas.'));
+    igual('text/plain', $mail->ContentType);
+    igual('Enlace de prueba; caduca en 48 horas.', $mail->Body);
+    igual('ssl', $mail->SMTPSecure);
+    igual(465, $mail->Port);
+    cierto($mail->SMTPOptions['ssl']['verify_peer'] && $mail->cerrado);
+});
 prueba('SMTP incompleto, inseguro, cabeceras inyectadas y timeout inválido se rechazan antes del envío', function () {
     $base = smtpFicticio();
     foreach (['host', 'usuario', 'clave', 'remitente', 'nombre'] as $k) {
         $cfg = $base; unset($cfg[$k]);
         lanza(InvalidArgumentException::class, function () use ($cfg) { new CorreoRecuperacionSmtp($cfg); });
     }
-    foreach ([['cifrado' => ''], ['puerto' => 25], ['timeout' => 0], ['timeout' => 31],
+    foreach ([['cifrado' => ''], ['puerto' => 25], ['puerto' => 465], ['cifrado' => 'smtps'], ['timeout' => 0], ['timeout' => 31],
         ['nombre' => "Respira\r\nBcc: otro@example.test"], ['host' => 'smtp.example.test;otro'], ['remitente' => 'otro@example.test']] as $cambio) {
         lanza(InvalidArgumentException::class, function () use ($base, $cambio) { new CorreoRecuperacionSmtp(array_merge($base, $cambio)); });
     }

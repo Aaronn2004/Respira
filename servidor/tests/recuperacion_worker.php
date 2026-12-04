@@ -32,6 +32,8 @@ try {
     flush();
     if ($d['accion'] === 'login') {
         $c->iniciarSesion('persona@example.test', 'Anterior2026!', 'app');
+    } elseif ($d['accion'] === 'alta') {
+        $c->usarEnlace($d['token'], 'NuevaSegura2027!');
     } else {
         $r->restablecer($d['token'], 'NuevaSegura2027!', 'NuevaSegura2027!', 'ip-concurrencia');
     }

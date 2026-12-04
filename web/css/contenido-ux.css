@@ -71,8 +71,14 @@
 
 .contenido-paso-icono {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--primary-soft);
   vertical-align: middle;
-  margin-inline-start: 4px;
+  margin-inline-start: 6px;
   color: var(--primary);
 }
 
@@ -447,3 +453,44 @@
     width: 100%;
   }
 }
+
+/* Alta de trabajador: correo con el enlace para cambiar la contraseña */
+.panel-correo summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--primary);
+}
+
+.correo-demo {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.correo-demo p {
+  margin: 0 0 8px;
+}
+
+.correo-cab {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+/* Página del enlace: #clave/<token> */
+.clave-tarjeta {
+  max-width: 520px;
+  margin-top: 20px;
+  padding: 20px;
+}
+
+/* Alta de trabajador: contraseña generada con botones al lado */
+.field-ancho{grid-column:1/-1}
+.clave-gen{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.clave-gen .input{flex:1 1 220px;min-width:0;font-family:var(--f-mono,ui-monospace,monospace);letter-spacing:.04em}

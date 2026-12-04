@@ -48,6 +48,7 @@ Base: `https://ablabla.upv.edu.es/respira/api/index.php` (si en tu Plesk falla l
 | `POST /sesiones` `{email, clave, cliente: app\|web}` | Inicia sesión → `{token, usuario}`. 401 correo o contraseña mal, 403 cliente equivocado |
 | `DELETE /sesiones` | Cierra la sesión |
 | `POST /usuarios` `{nombre, email, clave, acepta}` | Registro de vecinos (app). 400 con `errores` por campo |
+| `GET /enlaces/{token}` · `POST /enlaces/{token}` `{clave}` | Enlace del correo de alta de un trabajador: ver si es válido (`estado`: valido, caducado o no_valido) y cambiar la contraseña. Caduca a las 48 h y solo sirve una vez (404 usado, 409 caducado). Cierra las sesiones abiertas |
 
 **Mi cuenta (app, con sesión)**
 
@@ -72,7 +73,7 @@ Base: `https://ablabla.upv.edu.es/respira/api/index.php` (si en tu Plesk falla l
 | `GET /panel/reglas` (admin) | Reglas de puntos (fijas en el código; solo se consultan) |
 | `POST` · `PUT` · `DELETE /panel/regalos[/{id}]` (admin) | Catálogo |
 | `GET /panel/canjes` (admin) · `GET /panel/canjes/{c}` · `POST /panel/canjes/{c}/entrega` (admin, reparto) | Canjes |
-| `GET` · `POST /panel/trabajadores` (admin) | Alta de trabajadores: `{nombre, email, num_empleado, servicio, clave, ayuntamiento?}`. La contraseña la pone administración; el trabajador no puede cambiarla. |
+| `GET` · `POST /panel/trabajadores` (admin) | Alta de trabajadores: `{nombre, email, num_empleado, servicio, clave, ayuntamiento?}`. La contraseña la pone administración. Además se envía al trabajador un correo con un enlace para cambiarla (`/web/#clave/{token}`); la respuesta dice si salió en `correo_enviado`. Si no sale, el alta se hace igual. Cualquier dominio de correo. |
 
 **Qué devuelven las rutas del mapa**
 
@@ -104,8 +105,11 @@ Ya tienes la BD `respira` (usuario `respira`) y `httpdocs/respira/` del paso ant
    - **Ya tienes el `esquema.sql` del 10/11/2026** (lo normal): **Importar** › `servidor/bd/actualizar_plesk.sql` (se puede repetir sin problema).
 
    Para actualizar una base existente, aplica después `servidor/bd/actualizar_cuentas_comunidad.sql` y `servidor/bd/actualizar_zonas_costeras.sql`. Haz una copia de seguridad antes de migrar. Si la restricción de nombres duplicados falla, resuelve esas cuentas con sus titulares. Los scripts conservan las cuentas y el historial. Deben quedar 18 tablas.
-2. **Archivos.** Sube el ZIP `_plesk/respira_plesk.zip` a `httpdocs`, **Extract Files** marcando que reemplace los existentes, y borra el ZIP. No trae `config.php`: el tuyo se queda como está.
-3. **Correo (opcional).** Para que lleguen los correos (contraseña nueva), Plesk tiene que poder enviar desde el dominio.
+2. **Archivos.** Sube el ZIP `_plesk/respira_plesk_correo.zip` a `httpdocs`, **Extract Files** marcando que reemplace los existentes, y borra el ZIP. No trae `config.php` ni `web/js/config.js`: los tuyos se quedan como están. Paso a paso en `doc/subir_a_plesk.md`.
+3. **Correo (alta de trabajadores).** En esta integración local se conserva el envío síncrono mediante el adaptador SMTP común y PHPMailer de Composer (`servidor/vendor/`, versión fijada en `composer.lock`). No se carga la copia anterior de `servidor/lib/PHPMailer`. El empaquetado, los directorios privados de límites y la configuración de producción están pendientes de revisión: véase [APP-01b, integración local](sprint3/APP-01b_integracion_local.md). No se necesita Composer en Plesk si el equipo valida y sube un `vendor/` preparado fuera del servidor.
+   - En la cuenta de Google: activa la verificación en dos pasos y crea una **contraseña de aplicación** (Cuenta de Google › Seguridad › Contraseñas de aplicaciones).
+   - En `config.php` de Plesk añade el bloque `'smtp'` de `config.example.php` con esa contraseña de aplicación. Nunca la subas a git.
+   - Sin el bloque `'smtp'` se usa `mail()` del servidor, que puede no llegar. Si el correo falla, el alta se hace igual y el panel avisa de que hay que entregar la contraseña en persona; el motivo queda en el registro de errores de PHP.
 4. **Prueba.**
    - `…/respira/api/index.php/estado` → `ok`.
    - `…/respira/web/#acceso` → entra con `admin@ayto.es` / `Admin2026!`.

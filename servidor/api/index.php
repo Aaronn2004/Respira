@@ -24,6 +24,7 @@ require_once __DIR__ . '/../logica/Comunidad.php';
 require_once __DIR__ . '/../logica/Flota.php';
 require_once __DIR__ . '/../logica/Simulador.php';
 require_once __DIR__ . '/recuperacion.php';
+require_once __DIR__ . '/enlaces.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -111,14 +112,52 @@ function config(): array {
     }
     $archivo = getenv('RESPIRA_CORREO_ARCHIVO');     // tests: el correo se escribe en un archivo
     $remite = $c['correo_remitente'] ?? ('no-responder@' . preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? 'localhost'));
-    $c['correo'] = function ($para, $asunto, $texto) use ($archivo, $remite) {
+    $smtp = $c['smtp'] ?? null;      // config.php: cuenta de correo (p. ej. Gmail) para enviar por SMTP
+    $c['correo'] = function ($para, $asunto, $texto) use ($archivo, $remite, $smtp) {
         if ($archivo) {
             return (bool) file_put_contents($archivo, "$para\n$asunto\n$texto\n", FILE_APPEND);
         }
-        return @mail($para, '=?UTF-8?B?' . base64_encode($asunto) . '?=', $texto,
+        if ($smtp) {
+            // Prueba el puerto de config.php y, si falla, el otro (587 STARTTLS <-> 465 SSL)
+            $puerto = (int) ($smtp['puerto'] ?? 587);
+            $errores = [];
+            foreach ([$puerto, $puerto === 465 ? 587 : 465] as $intento) {
+                if (enviarSmtp(['puerto' => $intento] + $smtp, $para, $asunto, $texto)) return true;
+                $errores[] = $GLOBALS['respira_correo_error'] ?? "puerto $intento: error";
+            }
+            $GLOBALS['respira_correo_error'] = implode(' | ', $errores);
+            return false;
+        }
+        $ok = @mail($para, '=?UTF-8?B?' . base64_encode($asunto) . '?=', $texto,
             "From: Respira <$remite>\r\nContent-Type: text/plain; charset=UTF-8");
+        if (!$ok) $GLOBALS['respira_correo_error'] = "config.php no tiene el bloque 'smtp' y mail() del servidor ha fallado";
+        return $ok;
     };
     return $c;
+}
+
+// --------------------------------------------------------------
+// # Adaptación del alta síncrona al transporte común (Composer, PHPMailer 7).
+// # Si falla devuelve false, sin publicar diagnósticos del transporte.
+// # effects: abre una conexión SMTP.
+// smtp: {host?, puerto?, usuario, clave, nombre?}, para: Text, asunto: Text, texto: Text --> enviarSmtp() --> B
+// --------------------------------------------------------------
+function enviarSmtp(array $smtp, string $para, string $asunto, string $texto): bool {
+    try {
+        $puerto = (int) ($smtp['puerto'] ?? 587);
+        $emisor = new CorreoRecuperacionSmtp([
+            'host' => $smtp['host'] ?? 'smtp.gmail.com', 'puerto' => $puerto,
+            'cifrado' => $puerto === 465 ? 'smtps' : 'starttls',
+            'usuario' => $smtp['usuario'] ?? '', 'remitente' => $smtp['usuario'] ?? '',
+            'clave' => str_replace(' ', '', (string) ($smtp['clave'] ?? '')),
+            'nombre' => $smtp['nombre'] ?? 'Respira',
+        ]);
+        $ok = $emisor($para, $asunto, $texto);
+    } catch (Throwable $e) {
+        $ok = false;
+    }
+    if (!$ok) $GLOBALS['respira_correo_error'] = 'No se pudo enviar el correo por SMTP.';
+    return $ok;
 }
 
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -221,6 +260,22 @@ try {
         responder(201, $cuentas->registrar((string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
             (string) ($c['clave'] ?? ''), !empty($c['acepta'])));
     }
+    // Enlace del correo de alta para que el trabajador cambie su contraseña
+    if ($n === 2 && $r === 'enlaces') {
+        if ($metodo === 'GET' || $metodo === 'POST') {
+            limitarEnlaceAlta($p[1], $cfg, $_SERVER['REMOTE_ADDR'] ?? '');
+        }
+        if ($metodo === 'GET') {
+            responder(200, $cuentas->verEnlace($p[1]));
+        }
+        if ($metodo === 'POST') {
+            if (!is_string($c['clave'] ?? null)) {
+                throw new DatosNoValidosException('Escribe una contraseña.', 'clave');
+            }
+            responder(200, ['email' => $cuentas->usarEnlace($p[1], $c['clave'])]);
+        }
+    }
+
     // ---------------- mi cuenta (app) ----------------
     if ($r === 'yo') {
         if (!$yo) {
@@ -315,9 +370,12 @@ try {
         if ($s === 'trabajadores') {
             if ($metodo === 'GET' && $n === 2) responder(200, $cuentas->trabajadores($yo));
             if ($metodo === 'POST' && $n === 2) {
-                responder(201, $cuentas->altaTrabajador($yo, (string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
+                $alta = $cuentas->altaTrabajador($yo, (string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
                     (string) ($c['num_empleado'] ?? ''), (string) ($c['servicio'] ?? ''), (string) ($c['clave'] ?? ''),
-                    isset($c['ayuntamiento']) ? (string) $c['ayuntamiento'] : null));
+                    isset($c['ayuntamiento']) ? (string) $c['ayuntamiento'] : null, $cfg['url_web']);
+                // Solo lo ve administración: el motivo exacto por el que no salió el correo
+                if (empty($alta['correo_enviado'])) $alta['correo_error'] = $GLOBALS['respira_correo_error'] ?? 'motivo desconocido';
+                responder(201, $alta);
             }
         }
     }
@@ -337,7 +395,7 @@ try {
 } catch (DemasiadasException $e) {
     responder(429, ['error' => $e->getMessage()]);
 } catch (Throwable $e) {
-    if (($p[0] ?? '') === 'recuperaciones') {
+    if (in_array($p[0] ?? '', ['recuperaciones', 'enlaces'], true)) {
         error_log('[Respira] Fallo interno de recuperación (' . get_class($e) . ')');
     } else {
         error_log('[Respira] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());

@@ -77,6 +77,35 @@ try {
         }
         igual(429, peticionRecuperacion('/recuperaciones', ['email' => 'limite@example.test'], ['X-Forwarded-For: 192.0.2.1'])[0]);
     });
+    prueba('HTTP: recuperación de trabajador rechazada por enlaces; enlace legado rechazado por recuperación', function () use ($bd, $dir) {
+        crearUsuario($bd, 'T-0001', 'trabajador', 'trabajador@example.test', 'Anterior2026!');
+        igual(202, peticionRecuperacion('/recuperaciones', ['email' => 'trabajador@example.test'])[0]);
+        $token = null;
+        foreach (glob($dir . '/mensaje-*.json') as $f) {
+            $m = json_decode(file_get_contents($f), true);
+            if ($m['para'] === 'trabajador@example.test') {
+                preg_match('/#token=([a-f0-9]{64})/', $m['texto'], $coincide); $token = $coincide[1];
+            }
+        }
+        cierto(is_string($token));
+        igual([200, ['estado' => 'no_valido']], peticionRecuperacion('/enlaces/' . $token, [], [], 'GET'));
+        igual(404, peticionRecuperacion('/enlaces/' . $token, ['clave' => 'NuevaSegura2027!'])[0]);
+        igual(200, peticionRecuperacion('/recuperaciones/validar', ['token' => $token])[0]);
+        $viejo = bin2hex(random_bytes(32));
+        $bd->prepare("INSERT INTO token VALUES (?, 'T-0001', 'recuperar', ?)")
+            ->execute([Cuentas::hashToken($viejo), Base::fechaBD((int) (microtime(true) * 1000) + Cuentas::ENLACE_ALTA_MS)]);
+        igual(400, peticionRecuperacion('/recuperaciones/restablecer', ['token' => $viejo, 'clave' => 'NuevaSegura2027!', 'confirmacion' => 'NuevaSegura2027!'])[0]);
+        igual(400, peticionRecuperacion('/enlaces/' . $viejo, ['clave' => ['no-texto']])[0]);
+        igual(200, peticionRecuperacion('/enlaces/' . $viejo, ['clave' => 'NuevaSegura2027!'])[0]);
+        igual(400, peticionRecuperacion('/recuperaciones/validar', ['token' => $token])[0], 'revoca también el otro flujo');
+    });
+    prueba('HTTP: enlaces limitados por token; GET y POST comparten presupuesto', function () {
+        $t = str_repeat('b', 64);
+        for ($i = 0; $i < 10; $i++) {
+            igual($i % 2 ? 404 : 200, peticionRecuperacion('/enlaces/' . $t, ['clave' => 'NuevaSegura2027!'], [], $i % 2 ? 'POST' : 'GET')[0]);
+        }
+        igual(429, peticionRecuperacion('/enlaces/' . $t, [], ['X-Forwarded-For: 192.0.2.1'], 'GET')[0]);
+    });
 } finally {
     proc_terminate($proceso);
     proc_close($proceso);
@@ -90,5 +119,26 @@ prueba('modo prueba desactivado: 503 sin leer config privada ni crear tokens', f
         igual($antes, (int) $bd->query('SELECT COUNT(*) FROM token')->fetchColumn());
     } finally { proc_terminate($p); proc_close($p); }
 });
+prueba('HTTP: límite por IP en enlaces incluso rotando tokens y X-Forwarded-For', function () use ($dsn) {
+    global $base;
+    [$p, $base] = iniciarServidorPrueba($dsn);
+    try {
+        for ($i = 0; $i < 30; $i++) {
+            igual(200, peticionRecuperacion('/enlaces/' . hash('sha256', 'ficticio-' . $i), [], [], 'GET')[0]);
+        }
+        igual(429, peticionRecuperacion('/enlaces/' . str_repeat('c', 64), [], ['X-Forwarded-For: 192.0.2.1'], 'GET')[0]);
+    } finally { proc_terminate($p); proc_close($p); }
+});
 $bd = null;
+foreach (['', realpath(__DIR__ . '/..')] as $rutaInsegura) {
+    prueba('enlaces sin directorio privado seguro: 503, no fallback sin límite', function () use ($dsn, $rutaInsegura) {
+        global $base;
+        [$p, $base] = iniciarServidorPrueba($dsn, ['RESPIRA_ENLACES_LIMITES_DIR' => $rutaInsegura]);
+        try {
+            foreach (['GET', 'POST'] as $metodo) {
+                igual(503, peticionRecuperacion('/enlaces/' . str_repeat('a', 64), ['clave' => 'NuevaSegura2027!'], [], $metodo)[0]);
+            }
+        } finally { proc_terminate($p); proc_close($p); }
+    });
+}
 resumen();

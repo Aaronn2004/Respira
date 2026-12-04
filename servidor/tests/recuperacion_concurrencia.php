@@ -11,16 +11,35 @@ function trabajadorRecuperacion(array $datos): array {
     return [$p, $tubos];
 }
 
-foreach (['mismo token', 'dos tokens', 'login primero', 'reset primero'] as $caso) {
-    prueba('concurrencia real SQLite: ' . $caso, function () use ($caso) {
-        [$bd, $r, $s, $c, $dir] = escenarioRecuperacion();
+foreach (['mismo token', 'dos tokens', 'login primero', 'reset primero',
+    'alta: mismo token', 'alta: dos tokens', 'alta: login primero', 'alta: reset primero',
+    'alta: frente a recuperacion', 'alta: despues de recuperacion'] as $nombre) {
+    $alta = strpos($nombre, 'alta: ') === 0;
+    $caso = $alta ? substr($nombre, 6) : $nombre;
+    prueba('concurrencia real SQLite: ' . $nombre, function () use ($caso, $alta) {
+        [$bd, $r, $s, $c, $dir] = escenarioRecuperacion($alta ? 'trabajador' : 'vecino');
         $r->solicitar('persona@example.test', 'ip1');
         $r->solicitar('persona@example.test', 'ip1');
         $base = ['dsn' => 'sqlite:' . $dir . '/datos.sqlite', 'dir' => $dir, 'ahora' => $s->ahora,
             'token' => tokenDeMensaje($s), 'accion' => 'reset'];
+        $tokensAlta = [];
+        if ($alta) {
+            for ($i = 0; $i < 2; $i++) {
+                $tokensAlta[] = bin2hex(random_bytes(32));
+                $bd->prepare("INSERT INTO token VALUES (?, 'U-10001', 'recuperar', ?)")
+                    ->execute([Cuentas::hashToken($tokensAlta[$i]), Base::fechaBD($s->ahora + Cuentas::ENLACE_ALTA_MS)]);
+            }
+            $base['accion'] = 'alta';
+            $base['token'] = $tokensAlta[0];
+        }
         $primero = array_merge($base, ['barrera' => 'UPDATE usuario']);
         $segundo = $base;
-        if ($caso === 'dos tokens') { $segundo['token'] = tokenDeMensaje($s, 1); }
+        if ($caso === 'dos tokens') { $segundo['token'] = $alta ? $tokensAlta[1] : tokenDeMensaje($s, 1); }
+        if ($caso === 'frente a recuperacion') {
+            $segundo['accion'] = 'reset'; $segundo['token'] = tokenDeMensaje($s);
+        } elseif ($caso === 'despues de recuperacion') {
+            $primero['accion'] = 'reset'; $primero['token'] = tokenDeMensaje($s);
+        }
         if ($caso === 'login primero') {
             $primero['accion'] = 'login';
             $primero['barrera'] = 'INSERT INTO token';
@@ -39,7 +58,8 @@ foreach (['mismo token', 'dos tokens', 'login primero', 'reset primero'] as $cas
             fwrite($t1[0], "liberar\n");
             igual('OK', trim(fgets($t1[1]) ?: 'sin resultado'));
             $esperado = $caso === 'login primero' ? 'OK'
-                : ($caso === 'reset primero' ? NoAutorizadoException::class : DatosNoValidosException::class);
+                : ($caso === 'reset primero' ? NoAutorizadoException::class
+                    : ($segundo['accion'] === 'alta' ? NoEncontradoException::class : DatosNoValidosException::class));
             igual($esperado, trim(fgets($t2[1]) ?: 'sin resultado'));
             igual(0, (int) $bd->query('SELECT COUNT(*) FROM token')->fetchColumn(), 'ninguna sesión antigua sobrevive');
             cierto(password_verify('NuevaSegura2027!', $c->usuarioPorId('U-10001')['clave_hash']));

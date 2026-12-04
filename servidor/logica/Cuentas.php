@@ -26,6 +26,7 @@ class Cuentas extends Base {
 
     const SESION_APP_MS = 90 * Base::DIA_MS;   // la app no pide la contraseña cada día
     const SESION_WEB_MS = 12 * Base::HORA_MS;  // el panel caduca en una jornada
+    const ENLACE_ALTA_MS = 48 * Base::HORA_MS;  // enlace del correo de alta para cambiar la contraseña
     const ROLES_PANEL = ['admin', 'tecnico', 'reparto'];
     const ROLES_APP = ['vecino', 'trabajador'];
     const SERVICIOS = ['Limpieza viaria', 'Parques y jardines', 'Mantenimiento urbano', 'Policía local',
@@ -514,6 +515,93 @@ class Cuentas extends Base {
     }
 
     // ==============================================================
+    // Enlace del correo de alta: fila en «token» (tipo recuperar, 48 h)
+    // ==============================================================
+
+    // --------------------------------------------------------------
+    // # Crea el enlace (invalida el anterior) y lo envía al trabajador.
+    // # effects: modifica la base de datos; envía un correo.
+    // - id: Text, nombre: Text, email: Text, urlWeb: Text
+    //     -->
+    //         enviarEnlaceAlta() -->
+    //     <--
+    //     B
+    // --------------------------------------------------------------
+    private function enviarEnlaceAlta(string $id, string $nombre, string $email, string $urlWeb): bool {
+        $token = self::tokenNuevo();
+        $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ? AND tipo = 'recuperar'", [$id]);
+        $this->ejecutar("INSERT INTO {$this->p}token (token_hash, usuario_id, tipo, caduca) VALUES (?, ?, 'recuperar', ?)",
+            [self::hashToken($token), $id, self::fechaBD($this->ahora() + self::ENLACE_ALTA_MS)]);
+        $nombrePila = explode(' ', $nombre)[0];
+        $enlace = rtrim($urlWeb, '/') . '/#clave/' . $token;
+        return (bool) call_user_func($this->correo, $email, 'Tu cuenta de Respira',
+            "Hola, $nombrePila:\n\nEl ayuntamiento te ha dado de alta en Respira (cuenta $id). Ya puedes entrar en la app con este correo"
+            . " y la contraseña que te ha dado administración.\n\nSi quieres cambiarla, abre este enlace. Caduca en 48 horas y solo sirve una vez:"
+            . "\n\n$enlace\n\nRespira · Nodia");
+    }
+
+    // --------------------------------------------------------------
+    // # Un enlace usado ya no existe: se borra al usarlo.
+    // # effects: consulta la base de datos; consulta el reloj inyectado.
+    // + token: Text
+    //     -->
+    //         verEnlace() <--
+    //     <--
+    //     Registro | Error
+    // --------------------------------------------------------------
+    public function verEnlace(string $token): array {
+        if (!preg_match('/^[a-f0-9]{64}$/D', $token)) {
+            return ['estado' => 'no_valido'];
+        }
+        $f = $this->fila("SELECT t.caduca, u.id, u.nombre, u.email, u.rol
+            FROM {$this->p}token t JOIN {$this->p}usuario u ON u.id = t.usuario_id
+            WHERE t.token_hash = ? AND t.tipo = 'recuperar' AND u.rol = 'trabajador'", [self::hashToken($token)]);
+        if (!$f) {
+            return ['estado' => 'no_valido'];
+        }
+        $estado = self::msDeFechaBD($f['caduca']) <= $this->ahora() ? 'caducado' : 'valido';
+        return ['estado' => $estado, 'id' => $f['id'], 'nombre' => $f['nombre'], 'email' => $f['email'], 'rol' => $f['rol']];
+    }
+
+    // --------------------------------------------------------------
+    // # Cambia la contraseña, borra el enlace y cierra las sesiones abiertas.
+    // # effects: consulta y modifica la base de datos.
+    // + token: Text, clave: Text
+    //     -->
+    //         usarEnlace() -->
+    //     <--
+    //     Text | Error
+    // --------------------------------------------------------------
+    public function usarEnlace(string $token, string $clave): string {
+        $v = $this->verEnlace($token);
+        if ($v['estado'] === 'no_valido') {
+            throw new NoEncontradoException('Este enlace no es válido. Puede que ya se haya usado.');
+        }
+        return TransaccionAutenticacion::ejecutar($this->bd, function () use ($v, $token, $clave) {
+            // Mismo orden que inicio de sesión/recuperación: usuario -> token.
+            $u = $this->fila("SELECT * FROM {$this->p}usuario WHERE id = ?"
+                . TransaccionAutenticacion::bloqueo($this->bd), [$v['id']]);
+            $enlace = $this->fila("SELECT caduca FROM {$this->p}token WHERE token_hash = ? AND usuario_id = ? AND tipo = 'recuperar'"
+                . TransaccionAutenticacion::bloqueo($this->bd), [self::hashToken($token), $v['id']]);
+            if (!$u || $u['rol'] !== 'trabajador' || !$enlace) {
+                throw new NoEncontradoException('Este enlace no es válido. Puede que ya se haya usado.');
+            }
+            if (self::msDeFechaBD($enlace['caduca']) <= $this->ahora()) {
+                throw new ConflictoException('El enlace ha caducado. Pide a administración una contraseña nueva.');
+            }
+            $e = self::errorClave($u['rol'], $clave, $u['email']);
+            if (!$e && password_verify($clave, $u['clave_hash'])) {
+                $e = 'Elige una contraseña distinta de la que te dieron.';
+            }
+            if ($e) { throw new DatosNoValidosException($e, 'clave'); }
+            $this->ejecutar("UPDATE {$this->p}usuario SET clave_hash = ? WHERE id = ?",
+                [password_hash($clave, PASSWORD_DEFAULT), $u['id']]);
+            $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ?", [$u['id']]);
+            return $u['email'];
+        });
+    }
+
+    // ==============================================================
     // Trabajadores municipales (solo administración)
     // ==============================================================
 
@@ -539,7 +627,7 @@ class Cuentas extends Base {
     }
 
     // --------------------------------------------------------------
-    // # Alta de un trabajador con contraseña inicial de cambio obligatorio.
+    // # Alta de un trabajador activo; el cambio de contraseña inicial es voluntario.
     // # effects: consulta y modifica la base de datos; consulta el reloj inyectado.
     // + quien: Registro | Ausente, nombre: Text, email: Text, numEmpleado: Text, servicio: Text, clave: Text, ayuntamiento: Text | Ausente
     //     -->
@@ -548,7 +636,7 @@ class Cuentas extends Base {
     //     Registro | Error
     // --------------------------------------------------------------
     public function altaTrabajador(?array $quien, string $nombre, string $email, string $numEmpleado, string $servicio,
-                                   string $clave, ?string $ayuntamiento = null): array {
+                                   string $clave, ?string $ayuntamiento = null, ?string $urlWeb = null): array {
         self::exigirRol($quien, ['admin']);
         $n = preg_replace('/\s+/', ' ', trim($nombre));
         $m = strtolower(trim($email));
@@ -567,8 +655,6 @@ class Cuentas extends Base {
             $e['email'] = 'El correo debe tener como máximo 120 caracteres.';
         } elseif (!self::esEmail($m)) {
             $e['email'] = 'El correo no tiene un formato válido. Ejemplo: nombre@ayto.es';
-        } elseif (substr($m, -8) !== '@ayto.es') {
-            $e['email'] = 'Tiene que ser un correo municipal (termina en @ayto.es).';
         } elseif ($this->fila("SELECT id FROM {$this->p}usuario WHERE email = ?", [$m])) {
             $e['email'] = 'Ya hay una cuenta con este correo.';
         }
@@ -591,7 +677,7 @@ class Cuentas extends Base {
         }
         $ayto = $this->ayuntamientoDe($ayuntamiento);
         $hash = password_hash($clave, PASSWORD_DEFAULT);
-        return $this->altaSinColision(function () use ($quien, $n, $m, $emp, $servicio, $hash, $ayto) {
+        $r = $this->altaSinColision(function () use ($quien, $n, $m, $emp, $servicio, $hash, $ayto) {
             $num = (int) substr((string) $this->valor("SELECT MAX(id) FROM {$this->p}usuario WHERE rol = 'trabajador'"), 2) + 1;
             if ($num > 9999) {
                 throw new ConflictoException('No quedan identificadores de trabajador disponibles.');
@@ -614,6 +700,9 @@ class Cuentas extends Base {
             }
             return $e;
         });
+        // el correo no frena el alta: si no sale, el panel avisa y la contraseña se entrega en persona
+        $r['correo_enviado'] = $urlWeb !== null && $this->enviarEnlaceAlta($r['trabajador']['id'], $n, $m, $urlWeb);
+        return $r;
     }
 
     // --------------------------------------------------------------

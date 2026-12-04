@@ -11,12 +11,12 @@ final class CorreoRecuperacionSmtp {
             }
         }
         if (!preg_match('/^[a-z0-9.-]+$/iD', $config['host'])
-            || ($config['cifrado'] ?? '') !== 'starttls' || ($config['puerto'] ?? 0) !== 587
+            || !in_array([$config['puerto'] ?? 0, $config['cifrado'] ?? ''], [[587, 'starttls'], [465, 'smtps']], true)
             || !filter_var($config['usuario'], FILTER_VALIDATE_EMAIL)
             || !filter_var($config['remitente'], FILTER_VALIDATE_EMAIL)
             || $config['usuario'] !== $config['remitente']
             || preg_match('/[\r\n]/', $config['nombre'])) {
-            throw new InvalidArgumentException('Configuración SMTP no válida: requiere STARTTLS y remitente autenticado.');
+            throw new InvalidArgumentException('Configuración SMTP no válida: requiere TLS y remitente autenticado.');
         }
         $tiempo = $config['timeout'] ?? 10;
         if (!is_int($tiempo) || $tiempo < 1 || $tiempo > 30) {
@@ -38,7 +38,7 @@ final class CorreoRecuperacionSmtp {
             $mail->Host = $this->config['host'];
             $mail->Port = $this->config['puerto'];
             $mail->SMTPAuth = true;
-            $mail->SMTPSecure = 'tls';
+            $mail->SMTPSecure = $this->config['cifrado'] === 'smtps' ? 'ssl' : 'tls';
             $mail->SMTPAutoTLS = true;
             $mail->Username = $this->config['usuario'];
             $mail->Password = $this->config['clave'];
@@ -51,9 +51,9 @@ final class CorreoRecuperacionSmtp {
             $mail->setFrom($this->config['remitente'], $this->config['nombre']);
             $mail->addAddress($para);
             $mail->Subject = $asunto;
-            $mail->isHTML(true);
-            $mail->Body = $html;
-            $mail->AltBody = $texto;
+            $mail->isHTML($html !== '');
+            $mail->Body = $html !== '' ? $html : $texto;
+            $mail->AltBody = $html !== '' ? $texto : '';
             return $mail->send();
         } catch (Throwable $e) {
             // ErrorInfo/excepciones SMTP pueden contener datos sensibles: nunca registrar.
