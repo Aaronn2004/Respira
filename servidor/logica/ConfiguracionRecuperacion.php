@@ -6,7 +6,21 @@ require_once __DIR__ . '/CorreoRecuperacionPrueba.php';
 
 /** Configuración independiente y privada; nunca usa Host ni api/config.php. */
 final class ConfiguracionRecuperacion {
+    public static function directorioPrivado(string $ruta, string $publico): string {
+        $real = self::fueraDePublico($ruta, $publico);
+        if (!empty($_SERVER['DOCUMENT_ROOT'])) { self::fueraDePublico($real, $_SERVER['DOCUMENT_ROOT']); }
+        if (!is_dir($real) || !is_readable($real) || !is_writable($real)) {
+            throw new RuntimeException('Directorio privado no disponible.');
+        }
+        return $real;
+    }
+
     public static function fueraDePublico(string $ruta, string $publico): string {
+        foreach ([$ruta, $publico] as $path) {
+            if ($path === '' || !preg_match('~^(?:[a-zA-Z]:[\\\\/]|[\\\\/])~', $path)) {
+                throw new RuntimeException('Se requiere una ruta absoluta explícita.');
+            }
+        }
         $real = realpath($ruta);
         $raiz = realpath($publico);
         if ($real === false || $raiz === false) { throw new RuntimeException('Ruta privada no disponible.'); }
@@ -38,9 +52,7 @@ final class ConfiguracionRecuperacion {
         if (!in_array($cfg['modo'] ?? '', ['prueba', 'smtp'], true)) { throw new RuntimeException('Modo de recuperación no válido.'); }
         $publico = $cfg['publico'] ?? '';
         foreach (['limites_dir', 'cola_dir'] as $k) {
-            $cfg[$k] = self::fueraDePublico($cfg[$k] ?? '', $publico);
-            if (!empty($_SERVER['DOCUMENT_ROOT'])) { self::fueraDePublico($cfg[$k], $_SERVER['DOCUMENT_ROOT']); }
-            if (!is_dir($cfg[$k]) || !is_writable($cfg[$k])) { throw new RuntimeException('Directorio privado no disponible.'); }
+            $cfg[$k] = self::directorioPrivado($cfg[$k] ?? '', $publico);
         }
         $url = $cfg['url'] ?? '';
         if (parse_url($url, PHP_URL_SCHEME) !== 'https') { throw new RuntimeException('La URL autorizada debe utilizar HTTPS.'); }
@@ -54,9 +66,7 @@ final class ConfiguracionRecuperacion {
             $smtp = new CorreoRecuperacionSmtp($cfg['smtp'] ?? []);
             $correo = $correo ?? $smtp;
         } else {
-            $dir = self::fueraDePublico($cfg['prueba_dir'] ?? '', $publico);
-            if (!empty($_SERVER['DOCUMENT_ROOT'])) { self::fueraDePublico($dir, $_SERVER['DOCUMENT_ROOT']); }
-            if (!is_dir($dir) || !is_writable($dir)) { throw new RuntimeException('Directorio de mensajes de prueba no disponible.'); }
+            $dir = self::directorioPrivado($cfg['prueba_dir'] ?? '', $publico);
             $correo = $correo ?? new CorreoRecuperacionPrueba($dir);
         }
         $bd = $bd ?? self::conectar($cfg);

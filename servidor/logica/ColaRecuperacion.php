@@ -21,8 +21,8 @@ final class ColaRecuperacion {
             return $fn();
         } finally { flock($f, LOCK_UN); fclose($f); }
     }
-    public function agregar(string $email): void {
-        $this->conBloqueo(function () use ($email) {
+    public function agregar(string $email, ?string $version = null): void {
+        $this->conBloqueo(function () use ($email, $version) {
             $archivos = glob($this->dir . '/solicitud-*.json');
             if ($archivos === false || count($archivos) >= self::CAPACIDAD) {
                 throw new ErrorDeAlmacenamientoException('Cola no disponible.');
@@ -32,7 +32,7 @@ final class ColaRecuperacion {
             if (!$f) { throw new ErrorDeAlmacenamientoException('Cola no disponible.'); }
             try {
                 @chmod($ruta, 0600);
-                $json = json_encode(['email' => $email, 'creada' => call_user_func($this->reloj)], JSON_THROW_ON_ERROR);
+                $json = json_encode(['email' => $email, 'creada' => call_user_func($this->reloj), 'version' => $version], JSON_THROW_ON_ERROR);
                 if (fwrite($f, $json) !== strlen($json) || !fflush($f)) {
                     throw new ErrorDeAlmacenamientoException('Cola no disponible.');
                 }
@@ -63,13 +63,15 @@ final class ColaRecuperacion {
                 if ($datos === null) { break; }
                 $ahora = call_user_func($this->reloj);
                 if (!isset($datos['email'], $datos['creada']) || !is_string($datos['email'])
+                    || !array_key_exists('version', $datos)
+                    || ($datos['version'] !== null && (!is_string($datos['version']) || !preg_match('/^[a-f0-9]{64}$/D', $datos['version'])))
                     || !is_int($datos['creada']) || $datos['creada'] > $ahora
                     || $datos['creada'] + self::ESPERA_MAX_MS <= $ahora) {
                     $resumen['descartadas']++;
                     continue;
                 }
                 try {
-                    if ($enviar($datos['email']) !== true) { $resumen['fallos']++; }
+                    if ($enviar($datos['email'], $datos['version']) !== true) { $resumen['fallos']++; }
                 } catch (Throwable $e) { $resumen['fallos']++; }
                 $resumen['procesadas']++;
             }

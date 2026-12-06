@@ -16,10 +16,16 @@ final class PDOConBarrera extends PDO {
 }
 try {
     $d = json_decode(fgets(STDIN), true, 512, JSON_THROW_ON_ERROR);
-    if (strpos($d['dsn'], 'sqlite:') !== 0) { throw new RuntimeException('Solo SQLite aislado'); }
-    $bd = new PDOConBarrera($d['dsn']);
-    $bd->exec('PRAGMA foreign_keys = ON');
-    $bd->exec('PRAGMA busy_timeout = 5000');
+    if (strpos($d['dsn'], 'sqlite:') === 0) {
+        $bd = new PDOConBarrera($d['dsn']);
+        $bd->exec('PRAGMA foreign_keys = ON');
+        $bd->exec('PRAGMA busy_timeout = 5000');
+    } else {
+        require_once __DIR__ . '/mariadb_entorno.php';
+        if ($d['dsn'] !== dsnMariaDBPrueba()) { throw new RuntimeException('DSN no autorizado'); }
+        $bd = new PDOConBarrera($d['dsn'], 'root', 'SoloPruebas2026!');
+        comprobarMariaDBPrueba($bd);
+    }
     $bd->barrera = $d['barrera'] ?? '';
     $reloj = function () use ($d) { return $d['ahora']; };
     $r = new Recuperacion($bd, new LimiteRecuperacion($d['dir'] . '/limites.json', $reloj),

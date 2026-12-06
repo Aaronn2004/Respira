@@ -14,7 +14,8 @@ return [
     // (alta de trabajadores). Si se deja
     // vacía, se deduce sola (…/respira/api → …/respira/web/).
     'url_web' => '',
-    // Integración local APP-01b: /enlaces necesita un directorio ya creado,
+    // APP-01b: /enlaces/{token}, /enlaces/validar y /enlaces/restablecer
+    // comparten este mismo almacén. Necesita un directorio ya creado,
     // escribible y FUERA del document root. Sin él responde 503 (fail closed).
     // También se puede definir RESPIRA_ENLACES_LIMITES_DIR; tiene prioridad.
     // No habilita la recuperación pública. Revisar con el equipo antes de desplegar.

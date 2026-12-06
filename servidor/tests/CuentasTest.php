@@ -142,12 +142,15 @@ prueba('trabajador: validaciones y solo administración', function () {
 
 prueba('trabajador: el alta envía un correo con un enlace para cambiar la contraseña (48 h, un solo uso)', function () {
     global $T, $correos;
-    [, $c] = nuevas();
+    [$bd, $c] = nuevas();
     $admin = $c->usuarioPorId('A-0001');
     $r = $c->altaTrabajador($admin, 'Laura Gil Martí', 'lgil@gmail.com', '123456', 'Movilidad', 'Inicio2026x', null, 'https://x.es/respira/web/');
     igual(true, $r['correo_enviado']);
     igual(['lgil@gmail.com', 'Tu cuenta de Respira'], [$correos[0][0], $correos[0][1]]);
     cierto(preg_match('~https://x\.es/respira/web/#clave/([0-9a-f]{64})~', $correos[0][2], $m) === 1, 'el correo lleva el enlace');
+    $almacenado = $bd->query("SELECT token_hash FROM token WHERE tipo='recuperar'")->fetchColumn();
+    igual(Restablecimiento::hashToken($m[1], Restablecimiento::ALTA), $almacenado);
+    cierto($almacenado !== Cuentas::hashToken($m[1]), 'los nuevos enlaces de alta tienen dominio propio');
     cierto(strpos($correos[0][2], 'Inicio2026x') === false, 'el correo no lleva la contraseña');
     $v = $c->verEnlace($m[1]);
     igual(['valido', $r['trabajador']['id']], [$v['estado'], $v['id']]);

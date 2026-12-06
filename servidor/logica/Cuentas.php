@@ -19,6 +19,7 @@
 
 require_once __DIR__ . '/Base.php';
 require_once __DIR__ . '/TransaccionAutenticacion.php';
+require_once __DIR__ . '/Restablecimiento.php';
 require_once __DIR__ . '/Logica.php';   // MAGNITUDES y RANGO (alertas)
 
 // Base <--- Cuentas
@@ -531,7 +532,7 @@ class Cuentas extends Base {
         $token = self::tokenNuevo();
         $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ? AND tipo = 'recuperar'", [$id]);
         $this->ejecutar("INSERT INTO {$this->p}token (token_hash, usuario_id, tipo, caduca) VALUES (?, ?, 'recuperar', ?)",
-            [self::hashToken($token), $id, self::fechaBD($this->ahora() + self::ENLACE_ALTA_MS)]);
+            [Restablecimiento::hashToken($token, Restablecimiento::ALTA), $id, self::fechaBD($this->ahora() + self::ENLACE_ALTA_MS)]);
         $nombrePila = explode(' ', $nombre)[0];
         $enlace = rtrim($urlWeb, '/') . '/#clave/' . $token;
         return (bool) call_user_func($this->correo, $email, 'Tu cuenta de Respira',
@@ -550,17 +551,14 @@ class Cuentas extends Base {
     //     Registro | Error
     // --------------------------------------------------------------
     public function verEnlace(string $token): array {
-        if (!preg_match('/^[a-f0-9]{64}$/D', $token)) {
-            return ['estado' => 'no_valido'];
-        }
-        $f = $this->fila("SELECT t.caduca, u.id, u.nombre, u.email, u.rol
-            FROM {$this->p}token t JOIN {$this->p}usuario u ON u.id = t.usuario_id
-            WHERE t.token_hash = ? AND t.tipo = 'recuperar' AND u.rol = 'trabajador'", [self::hashToken($token)]);
-        if (!$f) {
-            return ['estado' => 'no_valido'];
-        }
-        $estado = self::msDeFechaBD($f['caduca']) <= $this->ahora() ? 'caducado' : 'valido';
-        return ['estado' => $estado, 'id' => $f['id'], 'nombre' => $f['nombre'], 'email' => $f['email'], 'rol' => $f['rol']];
+        $f = (new Restablecimiento($this->bd, $this->p, $this->reloj))->consultar($token, Restablecimiento::ALTA);
+        unset($f['token_hash'], $f['caduca']);
+        return $f;
+    }
+
+    /** Contrato POST nuevo: valida sin exponer perfil ni consumir el enlace. */
+    public function validarEnlace(string $token): array {
+        return (new Restablecimiento($this->bd, $this->p, $this->reloj))->validar($token, Restablecimiento::ALTA);
     }
 
     // --------------------------------------------------------------
@@ -573,32 +571,8 @@ class Cuentas extends Base {
     //     Text | Error
     // --------------------------------------------------------------
     public function usarEnlace(string $token, string $clave): string {
-        $v = $this->verEnlace($token);
-        if ($v['estado'] === 'no_valido') {
-            throw new NoEncontradoException('Este enlace no es válido. Puede que ya se haya usado.');
-        }
-        return TransaccionAutenticacion::ejecutar($this->bd, function () use ($v, $token, $clave) {
-            // Mismo orden que inicio de sesión/recuperación: usuario -> token.
-            $u = $this->fila("SELECT * FROM {$this->p}usuario WHERE id = ?"
-                . TransaccionAutenticacion::bloqueo($this->bd), [$v['id']]);
-            $enlace = $this->fila("SELECT caduca FROM {$this->p}token WHERE token_hash = ? AND usuario_id = ? AND tipo = 'recuperar'"
-                . TransaccionAutenticacion::bloqueo($this->bd), [self::hashToken($token), $v['id']]);
-            if (!$u || $u['rol'] !== 'trabajador' || !$enlace) {
-                throw new NoEncontradoException('Este enlace no es válido. Puede que ya se haya usado.');
-            }
-            if (self::msDeFechaBD($enlace['caduca']) <= $this->ahora()) {
-                throw new ConflictoException('El enlace ha caducado. Pide a administración una contraseña nueva.');
-            }
-            $e = self::errorClave($u['rol'], $clave, $u['email']);
-            if (!$e && password_verify($clave, $u['clave_hash'])) {
-                $e = 'Elige una contraseña distinta de la que te dieron.';
-            }
-            if ($e) { throw new DatosNoValidosException($e, 'clave'); }
-            $this->ejecutar("UPDATE {$this->p}usuario SET clave_hash = ? WHERE id = ?",
-                [password_hash($clave, PASSWORD_DEFAULT), $u['id']]);
-            $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ?", [$u['id']]);
-            return $u['email'];
-        });
+        return (new Restablecimiento($this->bd, $this->p, $this->reloj))
+            ->consumir($token, Restablecimiento::ALTA, $clave)['email'];
     }
 
     // ==============================================================

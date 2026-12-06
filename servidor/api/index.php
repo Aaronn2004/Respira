@@ -261,6 +261,20 @@ try {
             (string) ($c['clave'] ?? ''), !empty($c['acepta'])));
     }
     // Enlace del correo de alta para que el trabajador cambie su contraseña
+    if ($n === 2 && $r === 'enlaces' && in_array($p[1], ['validar', 'restablecer'], true)) {
+        if ($metodo !== 'POST') {
+            header('Allow: POST');
+            responder(405, ['error' => 'Utiliza POST con un cuerpo JSON.']);
+        }
+        foreach ($c as $valor) {
+            if (!is_string($valor)) { throw new DatosNoValidosException('Los campos deben ser texto.'); }
+        }
+        $enlace = $c['token'] ?? '';
+        limitarEnlaceAlta($enlace, $cfg, $_SERVER['REMOTE_ADDR'] ?? '');
+        if ($p[1] === 'validar') { responder(200, $cuentas->validarEnlace($enlace)); }
+        $cuentas->usarEnlace($enlace, $c['clave'] ?? '');
+        responder(200, ['ok' => true]);
+    }
     if ($n === 2 && $r === 'enlaces') {
         if ($metodo === 'GET' || $metodo === 'POST') {
             limitarEnlaceAlta($p[1], $cfg, $_SERVER['REMOTE_ADDR'] ?? '');

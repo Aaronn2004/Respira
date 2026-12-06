@@ -13,21 +13,25 @@ function trabajadorRecuperacion(array $datos): array {
 
 foreach (['mismo token', 'dos tokens', 'login primero', 'reset primero',
     'alta: mismo token', 'alta: dos tokens', 'alta: login primero', 'alta: reset primero',
-    'alta: frente a recuperacion', 'alta: despues de recuperacion'] as $nombre) {
+    'alta: frente a recuperacion', 'alta: despues de recuperacion',
+    'alta: mismo token nuevo', 'alta: dos tokens nuevos'] as $nombre) {
     $alta = strpos($nombre, 'alta: ') === 0;
     $caso = $alta ? substr($nombre, 6) : $nombre;
-    prueba('concurrencia real SQLite: ' . $nombre, function () use ($caso, $alta) {
+    $nuevo = strpos($caso, 'nuevo') !== false;
+    $caso = str_replace([' nuevos', ' nuevo'], '', $caso);
+    prueba('concurrencia real ' . (defined('PRUEBA_MARIADB') ? 'MariaDB/InnoDB' : 'SQLite') . ': ' . $nombre, function () use ($caso, $alta, $nuevo) {
         [$bd, $r, $s, $c, $dir] = escenarioRecuperacion($alta ? 'trabajador' : 'vecino');
         $r->solicitar('persona@example.test', 'ip1');
         $r->solicitar('persona@example.test', 'ip1');
-        $base = ['dsn' => 'sqlite:' . $dir . '/datos.sqlite', 'dir' => $dir, 'ahora' => $s->ahora,
+        $base = ['dsn' => defined('PRUEBA_MARIADB') ? dsnMariaDBPrueba() : 'sqlite:' . $dir . '/datos.sqlite', 'dir' => $dir, 'ahora' => $s->ahora,
             'token' => tokenDeMensaje($s), 'accion' => 'reset'];
         $tokensAlta = [];
         if ($alta) {
             for ($i = 0; $i < 2; $i++) {
                 $tokensAlta[] = bin2hex(random_bytes(32));
                 $bd->prepare("INSERT INTO token VALUES (?, 'U-10001', 'recuperar', ?)")
-                    ->execute([Cuentas::hashToken($tokensAlta[$i]), Base::fechaBD($s->ahora + Cuentas::ENLACE_ALTA_MS)]);
+                    ->execute([$nuevo ? Restablecimiento::hashToken($tokensAlta[$i], Restablecimiento::ALTA) : Cuentas::hashToken($tokensAlta[$i]),
+                        Base::fechaBD($s->ahora + Cuentas::ENLACE_ALTA_MS)]);
             }
             $base['accion'] = 'alta';
             $base['token'] = $tokensAlta[0];

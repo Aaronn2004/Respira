@@ -8,6 +8,7 @@ function comandoPHPPrueba(): array {
             $cmd = array_merge($cmd, ['-d', 'extension=pdo']);
         }
         $cmd = array_merge($cmd, ['-d', 'extension=pdo_sqlite', '-d', 'extension=mbstring', '-d', 'extension=openssl']);
+        if (extension_loaded('pdo_mysql')) { $cmd = array_merge($cmd, ['-d', 'extension=pdo_mysql']); }
     }
     return array_merge($cmd, ['-d', 'zend.exception_ignore_args=1']);
 }

@@ -7,7 +7,7 @@ require_once __DIR__ . '/PlantillaCorreoRecuperacion.php';
 final class Recuperacion extends Base {
     const DURACION_TOKEN_MS = self::HORA_MS;
     const MENSAJE = 'Si existe una cuenta con ese correo, recibirás instrucciones para recuperar la contraseña.';
-    const TOKEN_INVALIDO = 'El enlace no es válido o ha caducado. Solicita uno nuevo.';
+    const TOKEN_INVALIDO = Restablecimiento::INVALIDO;
     private $limite;
     private $correo;
     private $url;
@@ -17,7 +17,7 @@ final class Recuperacion extends Base {
      * El token público conserva sus 32 bytes aleatorios y la tabla conserva su esquema.
      */
     public static function hashToken(string $token): string {
-        return hash('sha256', "respira:recuperacion:v1\0" . $token);
+        return Restablecimiento::hashToken($token, Restablecimiento::RECUPERACION);
     }
 
     /** correo(para, asunto, texto, html): bool. Los emisores de tres argumentos siguen siendo válidos. */
@@ -47,11 +47,14 @@ final class Recuperacion extends Base {
         if (strlen($email) > 120 || !Cuentas::esEmail($email)) {
             throw new DatosNoValidosException('Escribe un correo válido de hasta 120 caracteres.', 'email');
         }
+        // Misma consulta para cualquier correo válido; no emite tokens ni conecta a SMTP.
+        // La huella privada permite descartar trabajo anterior a un cambio de contraseña.
+        $u = $this->fila("SELECT id, clave_hash FROM {$this->p}usuario WHERE email = ?", [$email]);
+        $version = $u ? self::versionClave($u) : hash('sha256', random_bytes(32));
         if ($this->programar !== null) {
-            // Misma ruta para cualquier correo válido: no consulta si existe ni espera al SMTP.
-            call_user_func($this->programar, $email);
+            call_user_func($this->programar, $email, $version);
         } else {
-            $this->procesarSolicitud($email);
+            $this->procesarSolicitud($email, $version);
         }
         return ['mensaje' => self::MENSAJE];
     }
@@ -59,16 +62,22 @@ final class Recuperacion extends Base {
     /** Solo para el worker privado: la solicitud ya fue limitada al entrar en la cola.
      * Nunca exponer este método directamente como ruta HTTP.
      */
-    public function procesarSolicitud(string $email): bool {
+    private static function versionClave(array $u): string {
+        return hash('sha256', $u['id'] . "\0" . $u['clave_hash']);
+    }
+
+    public function procesarSolicitud(string $email, ?string $version = null): bool {
         if (strlen($email) > 120 || !Cuentas::esEmail($email)) {
             throw new DatosNoValidosException('Solicitud de recuperación no válida.');
         }
+        // Trabajos históricos sin versión: no pueden certificar vigencia; no emitir un enlace.
+        if ($version === null || !preg_match('/^[a-f0-9]{64}$/D', $version)) { return true; }
         $token = bin2hex(random_bytes(32));
         $hash = self::hashToken($token);
-        $id = TransaccionAutenticacion::ejecutar($this->bd, function () use ($email, $hash) {
-            $u = $this->fila("SELECT id FROM {$this->p}usuario WHERE email = ?"
+        $id = TransaccionAutenticacion::ejecutar($this->bd, function () use ($email, $hash, $version) {
+            $u = $this->fila("SELECT id, clave_hash FROM {$this->p}usuario WHERE email = ?"
                 . TransaccionAutenticacion::bloqueo($this->bd), [$email]);
-            if (!$u) {
+            if (!$u || !hash_equals(self::versionClave($u), $version)) {
                 return null;
             }
             $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ? AND tipo = 'recuperar' AND caduca <= ?",
@@ -94,62 +103,23 @@ final class Recuperacion extends Base {
         return true;
     }
 
-    private function limitarToken(string $token, string $ip): string {
+    private function limitarToken(string $token, string $ip): void {
         $hash = self::hashToken($token);
         $this->limite->exigir([
             ['token-ip:' . $ip, 30, 15 * 60000],
             ['token-intentos:' . $hash, 10, 15 * 60000],
         ]);
-        if (!preg_match('/^[a-f0-9]{64}$/D', $token)) {
-            throw new DatosNoValidosException(self::TOKEN_INVALIDO, 'token');
-        }
-        return $hash;
-    }
-
-    private function buscarToken(string $hash, bool $bloquear = false): ?array {
-        return $this->fila("SELECT usuario_id FROM {$this->p}token WHERE token_hash = ? AND tipo = 'recuperar' AND caduca > ?"
-            . ($bloquear ? TransaccionAutenticacion::bloqueo($this->bd) : ''),
-            [$hash, self::fechaBD($this->ahora())]);
     }
 
     public function validar(string $token, string $ip): array {
-        $hash = $this->limitarToken($token, $ip);
-        if (!$this->buscarToken($hash)) {
-            throw new DatosNoValidosException(self::TOKEN_INVALIDO, 'token');
-        }
-        // No expone perfil ni consume el token. No garantiza que siga válido al enviarse el formulario.
-        return ['valido' => true];
+        $this->limitarToken($token, $ip);
+        return (new Restablecimiento($this->bd, $this->p, $this->reloj))->validar($token, Restablecimiento::RECUPERACION);
     }
 
     public function restablecer(string $token, string $clave, string $confirmacion, string $ip): array {
-        $hash = $this->limitarToken($token, $ip);
-        $enlace = $this->buscarToken($hash);
-        if (!$enlace) {
-            throw new DatosNoValidosException(self::TOKEN_INVALIDO, 'token');
-        }
-        return TransaccionAutenticacion::ejecutar($this->bd, function () use ($hash, $enlace, $clave, $confirmacion) {
-            // Siempre usuario -> token. Lecturas FOR UPDATE actuales, incluso en REPEATABLE READ.
-            $u = $this->fila("SELECT * FROM {$this->p}usuario WHERE id = ?"
-                . TransaccionAutenticacion::bloqueo($this->bd), [$enlace['usuario_id']]);
-            if (!$u || !$this->buscarToken($hash, true)) {
-                throw new DatosNoValidosException(self::TOKEN_INVALIDO, 'token');
-            }
-            $errores = [];
-            $error = Cuentas::errorClave($u['rol'], $clave, $u['email']);
-            if ($error) {
-                $errores['clave'] = $error;
-            }
-            if ($clave !== $confirmacion) {
-                $errores['confirmacion'] = 'Las contraseñas no coinciden.';
-            }
-            if ($errores) {
-                throw new ErroresDeCamposException($errores);
-            }
-            $this->ejecutar("UPDATE {$this->p}usuario SET clave_hash = ? WHERE id = ?",
-                [password_hash($clave, PASSWORD_DEFAULT), $u['id']]);
-            // Consume este enlace, los demás enlaces y todas las sesiones anteriores, atómicamente.
-            $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ?", [$u['id']]);
-            return ['ok' => true];
-        });
+        $this->limitarToken($token, $ip);
+        (new Restablecimiento($this->bd, $this->p, $this->reloj))
+            ->consumir($token, Restablecimiento::RECUPERACION, $clave, $confirmacion);
+        return ['ok' => true];
     }
 }

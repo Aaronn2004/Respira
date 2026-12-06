@@ -126,7 +126,7 @@ foreach (['autenticacion', 'conexion', 'timeout'] as $fallo) {
     });
 }
 
-prueba('solicitar prepara la misma cola sin consultar cuentas ni SMTP; token y TTL nacen en el worker', function () {
+prueba('solicitar registra versión privada sin SMTP; respuesta genérica, token y TTL nacen en el worker', function () {
     [$dir, $bd, $cfg, $s] = entornoCorreo();
     $reloj = function () use ($s) { return $s->ahora; };
     $mensajes = [];
@@ -137,7 +137,8 @@ prueba('solicitar prepara la misma cola sin consultar cuentas ni SMTP; token y T
     igual(0, (int) $bd->query('SELECT COUNT(*) FROM token')->fetchColumn());
     foreach (glob($dir . '/solicitud-*.json') as $f) {
         $datos = json_decode(file_get_contents($f), true);
-        igual(['email', 'creada'], array_keys($datos), 'la cola no persiste el token');
+        igual(['email', 'creada', 'version'], array_keys($datos), 'la cola no persiste token ni clave_hash');
+        cierto(is_string($datos['version']) && strlen($datos['version']) === 64);
     }
     $s->ahora += 5 * 60000;
     igual(2, $cola->procesar([$r, 'procesarSolicitud'])['procesadas']);
