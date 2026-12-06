@@ -483,12 +483,22 @@
   color: var(--ink-2);
 }
 
-/* Página del enlace: #clave/<token> */
+/* Página común de cambio de contraseña */
 .clave-tarjeta {
   max-width: 520px;
   margin-top: 20px;
   padding: 20px;
 }
+.clave-marca { display: flex; align-items: center; min-height: 60px; }
+.clave-tarjeta [hidden], .clave-pagina [hidden] { display: none; }
+.clave-tarjeta form { display: grid; gap: 16px; }
+.clave-tarjeta .btn { justify-self: start; }
+.clave-tarjeta .hint { margin: 0; }
+.clave-tarjeta .clave-error-campo { color: var(--lv-alto-ink); }
+.clave-tarjeta .clave-error-campo:empty { display: none; }
+.clave-tarjeta .clave-salida { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 20px; }
+.clave-tarjeta .clave-reintentar { margin-top: 8px; }
+.clave-tarjeta button:disabled { opacity: .7; cursor: wait; }
 
 /* Alta de trabajador: contraseña generada con botones al lado */
 .field-ancho{grid-column:1/-1}
