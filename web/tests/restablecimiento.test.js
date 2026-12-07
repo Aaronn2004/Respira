@@ -108,42 +108,95 @@ async function navegador(base, dir, api, datos) {
       const img = await cmd('Page.captureScreenshot', { format: 'png' });
       await fs.writeFile(path.join(artefactos, nombre), Buffer.from(img.data, 'base64'));
     };
+    async function contrasteFormulario() {
+      const ratios = await evaluar(`(() => {
+        function luminancia(rgb) {
+          const canales = rgb.match(/\\d+(?:\\.\\d+)?/g).slice(0, 3).map(n => Number(n) / 255)
+            .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
+          return 0.2126 * canales[0] + 0.7152 * canales[1] + 0.0722 * canales[2];
+        }
+        return [
+          ['.clave-estado-texto', '.clave-estado'],
+          ['#clave-ayuda', '.clave-tarjeta'],
+          ['.clave-guardar', '.clave-guardar'],
+        ].map(([texto, superficie]) => {
+          const a = luminancia(getComputedStyle(document.querySelector(texto)).color);
+          const b = luminancia(getComputedStyle(document.querySelector(superficie)).backgroundColor);
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        });
+      })()`);
+      assert.equal(ratios.length, 3);
+      assert.ok(ratios.every(ratio => ratio >= 4.5), 'Contraste de estado, ayuda y botón: ' + ratios.join(', '));
+    }
     await cmd('Page.enable');
     await cmd('Runtime.enable');
     await cmd('Network.enable');
     await cmd('Network.setBlockedURLs', { urls: ['https://*'] });
     await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    const medidasMarca = () => evaluar(`(() => {
+      const marca = document.querySelector('.tv-marca');
+      const estilo = getComputedStyle(marca);
+      const imagen = marca.querySelector('img,svg').getBoundingClientRect();
+      const barra = marca.closest('.tv-nav').getBoundingClientRect();
+      return [estilo.fontFamily, estilo.fontSize, estilo.fontWeight, estilo.gap, estilo.alignItems, imagen.width,
+        imagen.height, barra.height, marca.getBoundingClientRect().left];
+    })()`);
+    await ir(base + '/web/');
+    await esperar(() => evaluar('!!document.querySelector(".tv-marca")'));
+    const marcaPortada = await medidasMarca();
     const eventosIniciales = cdp.eventos.length;
-    await prueba('navegador: puente histórico de alta, URL limpia, foco y formulario de escritorio', async () => {
+    await prueba('navegador: enlace histórico, marca de portada, errores y dos ojos accesibles', async () => {
+      const demora = await cmd('Page.addScriptToEvaluateOnNewDocument', { source: `
+        if (location.pathname.endsWith('/restablecer.html')) {
+          const real = window.fetch;
+          window.fetch = (...args) => new Promise(resolve => setTimeout(resolve, 750)).then(() => real(...args));
+        }` });
       await ir(base + '/web/#clave/' + datos.historico);
+      await esperar(() => evaluar('document.querySelector("#restablecimiento")?.dataset.estado === "validando"'));
+      assert.equal(await abierto(), false);
       await esperar(abierto);
+      await cmd('Page.removeScriptToEvaluateOnNewDocument', { identifier: demora.identifier });
       assert.equal(await evaluar('location.pathname + location.hash'), '/web/restablecer.html');
       assert.equal(await evaluar('document.activeElement.id'), 'clave-nueva');
       assert.equal(await evaluar('document.querySelectorAll("script[src^=http]").length'), 0);
-      await captura('alta-escritorio.png');
+      assert.deepEqual(await medidasMarca(), marcaPortada);
       await guardar();
       assert.equal(await evaluar('document.activeElement.id'), 'clave-nueva');
       assert.equal(await evaluar('document.querySelector("#clave-nueva").getAttribute("aria-invalid")'), 'true');
       await poner(nueva, 'OtraClave2028!');
       await guardar();
       assert.equal(await evaluar('document.activeElement.id'), 'clave-confirmar');
+      assert.equal(await evaluar('document.querySelector("#clave-confirmar").value'), 'OtraClave2028!');
       await cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
       await cmd('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
       assert.equal(await evaluar('document.activeElement.classList.contains("clave-ver")'), true);
       await cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
       await cmd('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-      await esperar(() => evaluar('document.querySelector("#clave-nueva").type === "text"'));
+      await esperar(() => evaluar('document.querySelector("#clave-confirmar").type === "text"'));
+      assert.equal(await evaluar('document.querySelector("#clave-nueva").type'), 'password');
+      assert.equal(await evaluar('document.activeElement.getAttribute("aria-label")'), 'Ocultar confirmación de contraseña');
+      await evaluar(`const campo = document.querySelector('#clave-nueva'); campo.focus(); campo.setSelectionRange(2, 4);
+        const ojo = document.querySelector('[aria-controls="clave-nueva"]');
+        ojo.dispatchEvent(new PointerEvent('pointerdown')); ojo.dispatchEvent(new MouseEvent('click', {detail:1})); true`);
+      assert.equal(await evaluar('document.activeElement.id'), 'clave-nueva');
+      assert.deepEqual(await evaluar('[campo.type, campo.value.length, campo.selectionStart, campo.selectionEnd]'), ['text', nueva.length, 2, 4]);
+      await evaluar('ojo.click(); document.querySelector(\'[aria-controls="clave-confirmar"]\').click(); true');
+      assert.deepEqual(await evaluar('[campo.type, document.querySelector("#clave-confirmar").type]'), ['password', 'password']);
     });
     await prueba('navegador: sesión previa ajena, alta nueva, servidor rechaza contraseña anterior y posterior login', async () => {
       await evaluar(`sessionStorage.setItem('respira-sesion', ${JSON.stringify(datos.admin)}); true`);
       await ir(base + '/web/#clave/' + datos.alta);
       await esperar(abierto);
+      await captura('alta-escritorio.png');
       await poner(inicial, inicial);
       await guardar();
       await texto('Elige una contraseña distinta');
       await poner(nueva, nueva);
       await evaluar('const f=document.querySelector("form"); f.requestSubmit(); f.requestSubmit(); true');
       await texto('Tu contraseña se ha cambiado correctamente');
+      assert.equal(await evaluar('document.activeElement.textContent'), 'Contraseña actualizada');
+      assert.ok(await evaluar('document.querySelector(".clave-volver.btn").getAttribute("href") === "./" && !document.querySelector(".clave-acceso").hidden'));
+      await captura('contrasena-actualizada.png');
       assert.equal(await evaluar('document.querySelector("#clave-nueva").value'), '');
       assert.equal(await evaluar('sessionStorage.getItem("respira-sesion") !== null'), true);
       assert.equal((await api('/yo', null, datos.admin)).status, 200);
@@ -154,12 +207,29 @@ async function navegador(base, dir, api, datos) {
       await ir(base + '/web/#clave/' + datos.alta);
       await texto('El enlace no es válido');
     });
-    await prueba('navegador: recuperación móvil, política de vecino, POST JSON y nuevo login', async () => {
-      await cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await prueba('navegador: recuperación adaptable en ambos temas, POST JSON y nuevo login', async () => {
       await ir(base + '/web/restablecer.html#token=' + datos.recuperacion);
       await esperar(abierto);
-      assert.equal(await evaluar('document.documentElement.scrollWidth <= innerWidth'), true);
+      await contrasteFormulario();
+      await captura('recuperacion-escritorio.png');
+      for (const width of [768, 390, 360, 320]) {
+        await cmd('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: true });
+        await esperar(() => evaluar(`innerWidth === ${width}`));
+        assert.ok(await evaluar('document.documentElement.scrollWidth <= innerWidth'));
+        assert.ok(await evaluar('[...document.querySelectorAll(".clave-ver")].every(e=>{ const r=e.getBoundingClientRect();return r.width >= 44 && r.height >= 44 })'));
+      }
+      await evaluar('document.documentElement.style.fontSize = "200%"; true');
+      assert.ok(await evaluar('document.documentElement.scrollWidth <= innerWidth'));
+      await evaluar('document.documentElement.style.fontSize = ""; true');
+      await cmd('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       await captura('recuperacion-movil.png');
+      await evaluar('localStorage.setItem("respira-tema", "oscuro"); true');
+      await ir(base + '/web/restablecer.html?qa=oscuro#token=' + datos.recuperacion);
+      await esperar(() => evaluar('document.documentElement.dataset.tema === "oscuro" && !!document.querySelector("form:not([hidden])")'));
+      assert.ok(await evaluar('document.documentElement.scrollWidth <= innerWidth'));
+      await contrasteFormulario();
+      await captura('recuperacion-oscuro.png');
+      await evaluar('localStorage.removeItem("respira-tema"); document.documentElement.dataset.tema = "claro"; true');
       await poner('FraseLarga', 'FraseLarga');
       await guardar();
       await texto('Tu contraseña se ha cambiado correctamente');
@@ -187,6 +257,7 @@ async function navegador(base, dir, api, datos) {
     await prueba('navegador: caducidad, 429/503/red y vuelta atrás sin token', async () => {
       await ir(base + '/web/restablecer.html#clave/' + datos.caducado);
       await texto('El enlace ha caducado');
+      await captura('enlace-caducado.png');
       const script = await cmd('Page.addScriptToEvaluateOnNewDocument', { source: `
         if(location.pathname.endsWith('/restablecer.html')){
           let i=0; const real=fetch;
@@ -208,6 +279,8 @@ async function navegador(base, dir, api, datos) {
       await evaluar('history.back(); true');
       await texto('Abre de nuevo el enlace original');
       assert.equal(await evaluar('location.hash'), '');
+      await evaluar('document.querySelector(".clave-volver").click(); true');
+      await esperar(() => evaluar('location.pathname === "/web/" && !!document.querySelector(".tv-marca")'));
     });
     await prueba('navegador: sin configuración no simula éxito para un enlace real', async () => {
       await ir(base + '/web/demo/restablecer.html#clave/' + datos.historico);

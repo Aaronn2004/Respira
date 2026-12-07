@@ -484,21 +484,138 @@
 }
 
 /* Página común de cambio de contraseña */
-.clave-tarjeta {
-  max-width: 520px;
-  margin-top: 20px;
-  padding: 20px;
+.clave-pagina {
+  max-inline-size: 36rem;
+  margin-inline: auto;
+  padding-block: clamp(24px, 4vw, 48px) 48px;
+  overflow-wrap: anywhere;
 }
-.clave-marca { display: flex; align-items: center; min-height: 60px; }
-.clave-tarjeta [hidden], .clave-pagina [hidden] { display: none; }
-.clave-tarjeta form { display: grid; gap: 16px; }
-.clave-tarjeta .btn { justify-self: start; }
-.clave-tarjeta .hint { margin: 0; }
+.clave-pagina .contenido-cabecera {
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.clave-pagina .contenido-cabecera h1 {
+  max-width: none;
+  font-size: clamp(1.55rem, 1.25rem + 1.4vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+.clave-pagina .clave-intro { max-width: 40ch; font-size: 1rem; }
+.clave-pagina .clave-insignia {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  margin-block-end: 4px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+}
+.clave-pagina[data-estado="exito"] .clave-insignia {
+  background: var(--lv-bajo-soft);
+  color: var(--lv-bajo-ink);
+}
+.clave-pagina:is([data-estado="error"], [data-estado="invalido"]) .clave-insignia {
+  background: var(--lv-medio-soft);
+  color: var(--lv-medio-ink);
+}
+.clave-pagina .clave-demo { text-align: center; }
+.clave-tarjeta {
+  margin-block-start: 20px;
+  padding: clamp(14px, 3.2vw, 24px);
+}
+.clave-pagina[data-estado="validando"] .clave-tarjeta { min-block-size: 20rem; }
+.clave-tarjeta form { display: grid; gap: 16px; margin-block-start: 18px; }
+.clave-tarjeta .field { min-width: 0; }
+.clave-tarjeta .input {
+  min-block-size: max(48px, 3rem);
+  padding-inline-end: 52px;
+  font-size: 1rem;
+}
+.clave-tarjeta .input::-ms-reveal { display: none; }
+.clave-tarjeta .clave-ver {
+  inset-block: 0;
+  inset-inline-end: 2px;
+  inline-size: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+}
+.clave-tarjeta .clave-ver:hover { background: var(--surface-2); }
+.clave-tarjeta .btn {
+  min-height: 44px;
+  height: auto;
+  padding-block: 10px;
+  white-space: normal;
+  text-align: center;
+}
+.clave-tarjeta .clave-guardar { width: 100%; }
+.clave-tarjeta .hint { margin: 0; color: var(--ink-2); }
 .clave-tarjeta .clave-error-campo { color: var(--lv-alto-ink); }
 .clave-tarjeta .clave-error-campo:empty { display: none; }
-.clave-tarjeta .clave-salida { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 20px; }
-.clave-tarjeta .clave-reintentar { margin-top: 8px; }
+.clave-tarjeta .clave-estado {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.clave-tarjeta .clave-estado p,
+.clave-tarjeta .clave-error p { margin: 0; }
+.clave-tarjeta .clave-estado-icono { display: flex; flex: none; }
+.clave-pagina[data-estado="valido"] .clave-estado {
+  background: var(--lv-bajo-soft);
+  color: var(--lv-bajo-ink);
+}
+.clave-pagina[data-estado="invalido"] .clave-estado {
+  background: var(--lv-medio-soft);
+  color: var(--lv-medio-ink);
+}
+.clave-pagina[data-estado="exito"] .clave-estado {
+  padding: 0;
+  background: transparent;
+  text-align: center;
+}
+.clave-tarjeta .clave-error { margin: 0; color: var(--lv-medio-ink); }
+.clave-tarjeta .clave-error svg { color: currentColor; flex: none; }
+.clave-tarjeta .clave-salida {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  margin-block-start: 18px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--line);
+}
+.clave-tarjeta .clave-volver:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.clave-tarjeta .clave-reintentar { margin-block-start: 12px; }
 .clave-tarjeta button:disabled { opacity: .7; cursor: wait; }
+.clave-pagina h1:focus, .clave-tarjeta .clave-estado:focus { outline: none; }
+.clave-giro {
+  display: block;
+  inline-size: 18px;
+  block-size: 18px;
+  margin-block-start: 2px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@keyframes clave-espera { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .clave-giro { animation: clave-espera 850ms linear infinite; }
+}
+.clave-pagina [hidden] { display: none; }
 
 /* Alta de trabajador: contraseña generada con botones al lado */
 .field-ancho{grid-column:1/-1}
