@@ -1,91 +1,133 @@
 // -*- mode: c++ -*-
 // ==============================================================
-// Fichero:     MedidorRuido.h
-// Descripción: Ruido con el KY-037 (salida analógica AO). Mide la
-//              tensión pico a pico en ventanas cortas y la pasa a dB
-//              con el punto de calibración de Configuracion.h.
-//              Son dB APROXIMADOS: el KY-037 no es un sonómetro.
-// Diseño:      doc/arduino.md
-// Autor:       Aaron Blasco Blay
-// Fecha:       06/11/2026
-// Copyright:   (c) 2026 Aaron Blasco Blay - GTI, UPV
+// Fichero: MedidorRuido.h
+// Descripción: KY-037, adquisición analógica, Vpp de diagnóstico y
+// RMS ponderado A (estimación calibrada contra sonómetro).
+// Diseño: doc/arduino.md
 // ==============================================================
+
 #ifndef MEDIDOR_RUIDO_H_INCLUIDO
 #define MEDIDOR_RUIDO_H_INCLUIDO
 
 #include "Configuracion.h"
 #include "Conversiones.h"
+#include "FiltroPonderacionA.h"
 
-// # Estima el ruido y conserva la amplitud de la última medida.
 class MedidorRuido {
 private:
-  float ultimoVpp = 0.0f;
-  bool saturado = false;
-  const float vppRef;
-  const float dbRef;
+  const float rmsRef, dbRef, rmsMin, rmsMax;
+  float ultimoVpp = NAN, ultimoVppMax = NAN, ultimoVmin = NAN, ultimoVmax = NAN, ultimoRmsA = NAN;
+  bool saturado = false, tiempoValido = false;
+  unsigned long retrasadas = 0;
 
-  // --------------------------------------------------------------
-  // # Devuelve la tensión pico a pico en voltios.
-  // # effects: lee el ADC y el reloj durante la ventana de muestreo.
-  // -       vppVentana() --x
-  //     <--
-  //     R
-  // --------------------------------------------------------------
-  float vppVentana() {
-    int minimo = (int) Config::ADC_MAXIMO, maximo = 0;
-    unsigned long inicio = millis();
-    while ( millis() - inicio < Config::RUIDO_VENTANA_MS ) {
-      int v = analogRead( Config::PIN_RUIDO_AO );
-      if ( v < minimo ) minimo = v;
-      if ( v > maximo ) maximo = v;
+  // El núcleo Adafruit usa el contador de ciclos si DWT está activo;
+  // micros() sin DWT tiene resolución de tick RTOS, insuficiente a 20 kHz.
+  // Usamos CYCCNT directamente para que el desbordamiento de 32 bits
+  // sea modular (micros() del núcleo divide CYCCNT y no conserva ese módulo).
+#if defined(ARDUINO_ARCH_NRF52)
+  static constexpr uint32_t TICKS_US = F_CPU / 1000000UL;
+  static void iniciarReloj() { if (!dwt_enabled()) dwt_enable(); }
+  static uint32_t relojMuestreo() { return DWT->CYCCNT; }
+#else
+  // Para las pruebas de software, el reloj simulado sí rebosa a 32 bits en µs.
+  static constexpr uint32_t TICKS_US = 1;
+  static void iniciarReloj() {}
+  static uint32_t relojMuestreo() { return static_cast<uint32_t>(micros()); }
+#endif
+  static constexpr uint32_t PERIODO_TICKS = TICKS_US * Config::RUIDO_PERIODO_US;
+  static constexpr uint32_t RETRASO_MAX_TICKS = TICKS_US * Config::RUIDO_MAX_RETRASO_US;
+
+  // # Espera el siguiente instante; las muestras retrasadas se contabilizan.
+  // # effects: consulta el reloj de alta resolución, lee una muestra ADC, actualiza la planificación.
+  // proxima: N --> muestra() --> Z
+  int muestra( uint32_t & proxima ) {
+    uint32_t ahora;
+    do { ahora = relojMuestreo(); }
+    while ( static_cast<int32_t>(ahora - proxima) < 0 );
+    uint32_t atraso = ahora - proxima;
+    if ( atraso > RETRASO_MAX_TICKS ) ++retrasadas;
+    // No recuperar una muestra perdida con varias consecutivas sin separación.
+    if ( atraso >= PERIODO_TICKS ) {
+      tiempoValido = false;
+      proxima = ahora;
     }
-    if ( maximo < minimo ) return 0.0f;
-    float vMin = Conversiones::voltios( minimo, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO );
-    float vMax = Conversiones::voltios( maximo, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO );
-    if ( vMin <= Config::RUIDO_MARGEN_RAIL_V
-         || vMax >= Config::RUIDO_TENSION_ALIMENTACION_V - Config::RUIDO_MARGEN_RAIL_V ) {
-      saturado = true;
-    }
-    return vMax - vMin;
+    proxima += PERIODO_TICKS;
+    return analogRead(Config::PIN_RUIDO_AO);
   }
 
 public:
-  // referenciaVpp: R, referenciaDb: R --> MedidorRuido()
-  MedidorRuido( float referenciaVpp = Config::RUIDO_VPP_REF,
-                float referenciaDb = Config::RUIDO_DB_REF )
-    : vppRef( referenciaVpp ), dbRef( referenciaDb ) {}
+  // rmsRef: R, dbRef: R, rmsMin: R, rmsMax: R --> MedidorRuido()
+  MedidorRuido( float referenciaRms = Config::RUIDO_RMS_A_REF,
+                float referenciaDb = Config::RUIDO_DB_REF,
+                float minimo = Config::RUIDO_RMS_A_MIN,
+                float maximo = Config::RUIDO_RMS_A_MAX )
+    : rmsRef(referenciaRms), dbRef(referenciaDb), rmsMin(minimo), rmsMax(maximo) {}
 
-  // --------------------------------------------------------------
-  // # Promedia las ventanas en energía, no directamente en dB; el KY-037 proporciona una aproximación.
-  // # effects: lee el ADC y actualiza la última amplitud medida.
-  // +       medir() --> (db: R, ok: B)
-  //     <--
-  //     R
-  // --------------------------------------------------------------
+  // # Captura 1 s en 8 ventanas de 125 ms, tras una ventana de asentamiento.
+  // # Conserva Vpp (diagnóstico) y calcula RMS A para una estimación acústica.
+  // # effects: lee ADC y reloj, actualiza las últimas métricas y validez.
+  // medir() --> (db: R, ok: B)
   float medir( bool & ok ) {
     saturado = false;
-    float sumaCuadrados = 0.0f;
-    for ( int i = 0; i < Config::RUIDO_VENTANAS; i++ ) {
-      float vpp = vppVentana();
-      sumaCuadrados += vpp * vpp;
+    tiempoValido = true;
+    retrasadas = 0;
+    FiltroPonderacionA filtro;
+    iniciarReloj();
+    uint32_t proxima = relojMuestreo();
+    float sumaRms = 0.0f, sumaVpp2 = 0.0f;
+    int globalMin = Config::ADC_MAXIMO, globalMax = 0;
+    ultimoVppMax = 0.0f;
+
+    // Desechar el transitorio inicial del filtro al eliminar la continua de AO.
+    for ( unsigned long k = 0; k < Config::RUIDO_MUESTRAS_VENTANA; ++k ) {
+      int cruda = muestra(proxima);
+      filtro.filtrar( Conversiones::voltios(cruda, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO) );
     }
-    ultimoVpp = sqrtf( sumaCuadrados / Config::RUIDO_VENTANAS );
-    float db = Conversiones::decibelios( ultimoVpp, vppRef, dbRef );
-    ok = !saturado && isfinite( db );
+    for ( int i = 0; i < Config::RUIDO_VENTANAS; ++i ) {
+      int minimo = Config::ADC_MAXIMO, maximo = 0;
+      for ( unsigned long k = 0; k < Config::RUIDO_MUESTRAS_VENTANA; ++k ) {
+        int cruda = muestra(proxima);
+        if ( cruda < 0 || cruda > Config::ADC_MAXIMO ) saturado = true;
+        if ( cruda < minimo ) minimo = cruda;
+        if ( cruda > maximo ) maximo = cruda;
+        float v = Conversiones::voltios(cruda, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO);
+        float a = filtro.filtrar(v);
+        sumaRms += a * a;
+      }
+      if ( minimo < globalMin ) globalMin = minimo;
+      if ( maximo > globalMax ) globalMax = maximo;
+      float vpp = Conversiones::voltios(maximo - minimo, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO);
+      if ( vpp > ultimoVppMax ) ultimoVppMax = vpp;
+      sumaVpp2 += vpp * vpp;
+    }
+    ultimoVmin = Conversiones::voltios(globalMin, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO);
+    ultimoVmax = Conversiones::voltios(globalMax, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO);
+    ultimoVpp = sqrtf(sumaVpp2 / Config::RUIDO_VENTANAS);
+    ultimoRmsA = sqrtf(sumaRms / (Config::RUIDO_MUESTRAS_VENTANA * Config::RUIDO_VENTANAS));
+    saturado = saturado || ultimoVmin <= Config::RUIDO_MARGEN_RAIL_V ||
+      ultimoVmax >= Config::RUIDO_TENSION_ALIMENTACION_V - Config::RUIDO_MARGEN_RAIL_V;
+
+    // Un retraso de un periodo pierde la cadencia. También se excluye la
+    // captura si más del 1% de muestras excede el margen de jitter.
+    tiempoValido = tiempoValido &&
+      retrasadas <= Config::RUIDO_MUESTRAS_VENTANA * (Config::RUIDO_VENTANAS + 1) / 100;
+    bool calibrado = isfinite(rmsMin) && isfinite(rmsMax) && rmsMin > 0.0f &&
+      rmsMin < rmsMax && rmsRef >= rmsMin && rmsRef <= rmsMax &&
+      dbRef >= Conversiones::RUIDO_DB_MIN && dbRef <= Conversiones::RUIDO_DB_MAX;
+    float db = Conversiones::decibelios(ultimoRmsA, rmsRef, dbRef);
+    ok = tiempoValido && !saturado && ultimoVpp > 0.0f && calibrado &&
+      ultimoRmsA >= rmsMin && ultimoRmsA <= rmsMax && isfinite(db);
     return ok ? db : NAN;
   }
 
-  // Para calibrar: el Vpp de la última medida (se escribe por el monitor serie)
-  // --------------------------------------------------------------
-  // # Amplitud de la última medida, útil para calibrar con el monitor serie.
-  // +       getUltimoVpp() <--
-  //     <--
-  //     R
-  // --------------------------------------------------------------
   float getUltimoVpp() const { return ultimoVpp; }
-
-  // haySaturacion() --> B
+  float getUltimoVppMax() const { return ultimoVppMax; }
+  float getUltimoVmin() const { return ultimoVmin; }
+  float getUltimoVmax() const { return ultimoVmax; }
+  float getUltimoRmsA() const { return ultimoRmsA; }
   bool haySaturacion() const { return saturado; }
+  bool muestreoValido() const { return tiempoValido; }
+  unsigned long getMuestrasRetrasadas() const { return retrasadas; }
 };
 
 #endif

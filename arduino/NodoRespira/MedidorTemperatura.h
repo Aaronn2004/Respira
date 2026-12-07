@@ -20,8 +20,13 @@
 class MedidorTemperatura {
 private:
   DHT elDHT { Config::PIN_DHT11, DHT11 };
+  const float ajuste;
+  float ultimaBruta = NAN;
 
 public:
+  // ajuste: R --> MedidorTemperatura()
+  explicit MedidorTemperatura( float offset = Config::TEMP_OFFSET_C ) : ajuste(offset) {}
+
   // --------------------------------------------------------------
   // # effects: inicializa el sensor DHT11.
   // +       iniciar() -->
@@ -31,17 +36,25 @@ public:
   }
 
   // --------------------------------------------------------------
-  // # ok es una salida lógica: si falla el sensor, temperatura vale cero y no debe anunciarse.
+  // # ok es una salida lógica: si falla el sensor o no hay ajuste verificado, no se anuncia.
   // # effects: lee el DHT11 y actualiza su estado de lectura.
   // +       medir() -->
   //     <--
   //     (temperatura: R, ok: B)
   // --------------------------------------------------------------
   float medir( bool & ok ) {
-    float c = elDHT.readTemperature();
-    ok = isfinite( c ) && c >= 0.0f && c <= 50.0f;
-    return ok ? c : 0.0f;
+    ultimaBruta = elDHT.readTemperature();
+    float c = ultimaBruta + ajuste;
+    ok = esBrutaValida() && isfinite(c) && c >= Config::TEMP_MIN_C && c <= Config::TEMP_MAX_C;
+    return ok ? c : NAN;
   }
+
+  // esBrutaValida() --> B
+  bool esBrutaValida() const {
+    return isfinite(ultimaBruta) && ultimaBruta >= Config::TEMP_MIN_C && ultimaBruta <= Config::TEMP_MAX_C;
+  }
+  // getUltimaBruta() --> R
+  float getUltimaBruta() const { return ultimaBruta; }
 };
 
 #endif

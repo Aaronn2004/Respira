@@ -26,6 +26,8 @@ namespace mock {
   // valor del ADC (0..4095) por pin; se puede cambiar por una función
   inline std::function<int(int)> analogico = [](int) { return 0; };
   inline unsigned long reloj = 0;
+  inline uint32_t relojMicro = 0;
+  inline uint32_t tiempoLecturaADC = 0;
 }
 inline void pinMode(int, int) {}
 inline void digitalWrite(int, int) {}
@@ -34,7 +36,8 @@ inline unsigned long millis() { return mock::reloj++; }
 #define AR_DEFAULT 0
 inline void analogReference(int) {}
 inline void analogReadResolution(int) {}
-inline int analogRead(int pin) { return mock::analogico(pin); }
+inline unsigned long micros() { return mock::relojMicro++; }
+inline int analogRead(int pin) { mock::relojMicro += mock::tiempoLecturaADC; return mock::analogico(pin); }
 struct SerialMock {
   void begin(unsigned long) {}
   operator bool() { return true; }

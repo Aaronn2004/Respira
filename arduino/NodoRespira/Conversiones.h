@@ -53,12 +53,12 @@ namespace Conversiones {
 
   // --------------------------------------------------------------
   // # Aplica 20·log10; descarta estimaciones fuera del intervalo 30..130 dB.
-  // vpp: R, vppRef: R, dbRef: R --> decibelios() --> R
+  // rms: R, rmsRef: R, dbRef: R --> decibelios() --> R
   // --------------------------------------------------------------
-  inline float decibelios( float vpp, float vppRef, float dbRef ) {
-    if ( !isfinite( vpp ) || !isfinite( vppRef ) || !isfinite( dbRef )
-         || vpp <= 0.0f || vppRef <= 0.0f ) return NAN;
-    float db = dbRef + 20.0f * log10f( vpp / vppRef );
+  inline float decibelios( float rms, float rmsRef, float dbRef ) {
+    if ( !isfinite( rms ) || !isfinite( rmsRef ) || !isfinite( dbRef )
+         || rms <= 0.0f || rmsRef <= 0.0f ) return NAN;
+    float db = dbRef + 20.0f * log10f( rms / rmsRef );
     return db >= RUIDO_DB_MIN && db <= RUIDO_DB_MAX ? db : NAN;
   }
 

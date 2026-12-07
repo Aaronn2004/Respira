@@ -34,6 +34,24 @@ bool cerca( float a, float b, float tol ) { return fabsf( a - b ) <= tol; }
 // --------------------------------------------------------------
 int adc( float v ) { return (int) lroundf( v * 4095.0f / 3.6f ); }
 
+// Prueba con señal sintética, nunca se usa en el firmware real.
+constexpr float PI_TEST = 3.14159265358979323846f;
+float seno( float frecuencia, unsigned int i ) {
+  return sinf(2.0f * PI_TEST * frecuencia * (i % Config::RUIDO_MUESTREO_HZ) / Config::RUIDO_MUESTREO_HZ);
+}
+std::function<int(int)> senoADC(float frecuencia, float amplitud, float centro = 1.65f) {
+  return [=, i = 0u](int) mutable { return adc(centro + amplitud * seno(frecuencia, i++)); };
+}
+float rmsFiltro(float frecuencia) {
+  FiltroPonderacionA f;
+  float energia = 0;
+  for (unsigned int i=0; i<2*Config::RUIDO_MUESTREO_HZ; ++i) {
+    float x = f.filtrar(seno(frecuencia, i));
+    if (i >= Config::RUIDO_MUESTREO_HZ) energia += x*x;
+  }
+  return sqrtf(energia/Config::RUIDO_MUESTREO_HZ);
+}
+
 // --------------------------------------------------------------
 // # Devuelve cero si pasan todas las comprobaciones.
 // # effects: ejecuta las pruebas con periféricos simulados y escribe el resultado.
@@ -50,7 +68,7 @@ int main() {
   comprobar( minorRuido( 63.27f ) == 633, "ruido: décimas de dB" );
   comprobar( major( TIPO_TEMPERATURA, 200 ) == ( 12 << 8 ) + 200, "major = (tipo << 8) + contador" );
   comprobar( cerca( decibelios( 0.10f, 0.10f, 60.0f ), 60.0f, 0.01f ), "dB: en el punto de calibración da el valor de referencia" );
-  comprobar( cerca( decibelios( 0.20f, 0.10f, 60.0f ), 66.02f, 0.05f ), "dB: el doble de Vpp son +6 dB" );
+  comprobar( cerca( decibelios( 0.20f, 0.10f, 60.0f ), 66.02f, 0.05f ), "dB: el doble de RMS son +6 dB" );
   comprobar( isnan( decibelios( 0.0f, 0.10f, 60.0f ) ), "dB: sin señal se descarta" );
   comprobar( isnan( decibelios( 0.10f, 0.0f, 60.0f ) ), "dB: referencia sin calibrar se descarta" );
   comprobar( isnan( decibelios( 0.10f, 0.10f, NAN ) ), "dB: referencia NaN se descarta" );
@@ -64,7 +82,7 @@ int main() {
   // ---- MedidorO3 con el ADC simulado ----
   {
     // Solo parámetros de prueba, no son los de la placa física.
-    MedidorO3 o3( -42.54f, -0.010f );
+    MedidorO3 o3( -42.54f, -0.010f, 0.05f );
     o3.iniciar();
     mock::analogico = []( int pin ) { return pin == Config::PIN_O3_VGAS ? adc( 1.490f - 0.02123f ) : adc( 1.500f ); };
     bool bien = false;
@@ -86,11 +104,21 @@ int main() {
     comprobar( isnan( o3.medir( bien ) ) && !bien, "O3: concentración negativa no se publica como cero" );
     mock::analogico = []( int pin ) { return pin == Config::PIN_O3_VGAS ? adc( 0.5f ) : adc( 1.5f ); };
     comprobar( isnan( o3.medir( bien ) ) && !bien, "O3: valor fuera del rango de API se descarta" );
+    mock::analogico = [i=0](int pin) mutable {
+      return pin == Config::PIN_O3_VGAS ? adc((i++ % 2) ? 1.42f : 1.48f) : adc(1.50f);
+    };
+    comprobar( isnan(o3.medir(bien)) && !bien && o3.getUltimaExcursion() > 0.05f,
+               "O3: una diferencia inestable excede el margen verificado" );
+    MedidorO3 sinMargen(-42.54f, 0.0f);
+    sinMargen.iniciar();
+    mock::reloj += Config::O3_ESTABILIZACION_MS;
+    mock::analogico = [](int pin) { return adc(pin == Config::PIN_O3_VGAS ? 1.49f : 1.5f); };
+    comprobar( isnan(sinMargen.medir(bien)) && !bien, "O3: requiere verificar el margen de estabilidad" );
   }
 
   // ---- MedidorTemperatura (DHT11) ----
   {
-    MedidorTemperatura t;
+    MedidorTemperatura t(0.0f);
     t.iniciar();
     bool bien = false;
     mock::temperaturaDHT = 21.5f;
@@ -108,21 +136,68 @@ int main() {
     comprobar( t.medir( bien ) == 0.0f && bien, "DHT11: 0 grados es válido" );
   }
 
-  // ---- MedidorRuido (KY-037): onda cuadrada de Vpp conocido ----
+  // Ajuste de referencia y conservación del valor bruto.
   {
-    MedidorRuido r( 0.10f, 60.0f );
-    mock::analogico = []( int ) { static int i = 0; return ( i++ % 2 ) ? adc( 1.65f + 0.05f ) : adc( 1.65f - 0.05f ); };
     bool bien = false;
-    float db = r.medir( bien );
-    comprobar( cerca( r.getUltimoVpp(), 0.10f, 0.002f ), "ruido: mide 0.10 V pico a pico" );
-    comprobar( bien && cerca( db, 60.0f, 0.3f ), "ruido: en el Vpp de calibración da los dB de referencia" );
-    MedidorRuido sinCalibrar( 0.0f, NAN );
-    comprobar( isnan( sinCalibrar.medir( bien ) ) && !bien, "ruido: sin referencia no publica dB" );
-    comprobar( cerca( sinCalibrar.getUltimoVpp(), 0.10f, 0.002f ), "ruido: diagnóstico recoge Vpp sin calibración" );
-    mock::analogico = []( int ) { static int i = 0; return ( i++ % 2 ) ? adc( 3.3f ) : adc( 1.5f ); };
-    comprobar( isnan( r.medir( bien ) ) && !bien && r.haySaturacion(), "ruido: saturación cerca de la alimentación" );
-    mock::analogico = []( int ) { return adc( 1.65f ); };
-    comprobar( isnan( r.medir( bien ) ) && !bien, "ruido: señal plana se descarta" );
+    MedidorTemperatura corregida(1.2f), sinCalibrar, fuera(2.0f);
+    mock::temperaturaDHT = 20.0f;
+    comprobar(cerca(corregida.medir(bien), 21.2f, 0.01f) && bien, "DHT11: aplica offset verificado");
+    comprobar(corregida.getUltimaBruta() == 20.0f, "DHT11: conserva el valor bruto");
+    comprobar(isnan(sinCalibrar.medir(bien)) && !bien && sinCalibrar.esBrutaValida(),
+              "DHT11: sin calibrar solo muestra bruto");
+    mock::temperaturaDHT = 49.0f;
+    comprobar(isnan(fuera.medir(bien)) && !bien, "DHT11: descarta corrección fuera de rango API");
+    mock::temperaturaDHT = -1.0f;
+    comprobar(isnan(corregida.medir(bien)) && !bien, "DHT11: offset no rescata lectura bruta inválida");
+  }
+
+  // ---- Ponderación A: señal sintética (solo pruebas) ----
+  {
+    float ref = rmsFiltro(1000.0f);
+    comprobar(cerca(ref, 0.707107f, 0.001f), "A: normalizado a 1 kHz");
+    comprobar(cerca(20.0f*log10f(rmsFiltro(100.0f)/ref), -19.17f, 0.2f), "A: atenúa 100 Hz unos 19 dB");
+    comprobar(cerca(20.0f*log10f(rmsFiltro(500.0f)/ref), -3.26f, 0.2f), "A: respuesta a 500 Hz");
+    comprobar(cerca(20.0f*log10f(rmsFiltro(2000.0f)/ref), 1.20f, 0.2f), "A: respuesta a 2 kHz");
+    FiltroPonderacionA dc;
+    float v = 0;
+    for (int i=0; i<10000; ++i) v = dc.filtrar(1.65f);
+    comprobar(fabsf(v) < 1e-4f, "A: elimina continua");
+  }
+
+  // ---- MedidorRuido (KY-037): tono calibrado, diagnóstico y tiempos ----
+  {
+    MedidorRuido r(0.0353553f, 60.0f, 0.001f, 0.5f);
+    mock::analogico = senoADC(1000.0f, 0.05f);
+    bool bien = false;
+    float db = r.medir(bien);
+    comprobar(cerca(r.getUltimoVpp(), 0.10f, 0.002f), "ruido: conserva Vpp");
+    comprobar(cerca(r.getUltimoVppMax(), 0.10f, 0.002f), "ruido: informa Vpp máximo por ventana");
+    comprobar(cerca(r.getUltimoVmin(), 1.60f, 0.002f) && cerca(r.getUltimoVmax(),1.70f,0.002f),
+              "ruido: informa extremos ADC");
+    comprobar(bien && r.muestreoValido() && cerca(db,60.0f,0.3f), "ruido: RMS A en el punto de calibración");
+    mock::analogico = senoADC(1000.0f,0.10f);
+    comprobar(cerca(r.medir(bien),66.02f,0.3f) && bien, "ruido: doble RMS A aumenta 6 dB");
+    MedidorRuido sinCalibrar;
+    mock::analogico = senoADC(1000.0f,0.05f);
+    comprobar(isnan(sinCalibrar.medir(bien)) && !bien, "ruido: sin referencias no publica dB(A)");
+    comprobar(cerca(sinCalibrar.getUltimoVpp(),0.10f,0.002f), "ruido: diagnóstico conserva Vpp");
+    MedidorRuido rango(0.0353553f,60.0f,0.03f,0.05f);
+    mock::analogico = senoADC(1000.0f,0.10f);
+    comprobar(isnan(rango.medir(bien)) && !bien, "ruido: no extrapola por encima del intervalo validado");
+    mock::analogico = senoADC(1000.0f,0.8f,0.8f);
+    comprobar(isnan(r.medir(bien)) && !bien && r.haySaturacion(), "ruido: saturación inferior");
+    mock::analogico = senoADC(1000.0f,0.2f,3.2f);
+    comprobar(isnan(r.medir(bien)) && !bien && r.haySaturacion(), "ruido: saturación superior");
+    mock::analogico = []( int ) { return adc(1.65f); };
+    comprobar(isnan(r.medir(bien)) && !bien, "ruido: señal plana se descarta");
+    mock::analogico = senoADC(1000.0f,0.05f);
+    mock::tiempoLecturaADC = 80;
+    comprobar(isnan(r.medir(bien)) && !bien && !r.muestreoValido() && r.getMuestrasRetrasadas() > 0,
+              "ruido: si el hardware no alcanza la cadencia se bloquean dB(A)");
+    mock::tiempoLecturaADC = 0;
+    mock::relojMicro = UINT32_MAX-1000;
+    mock::analogico = senoADC(1000.0f,0.05f);
+    comprobar(cerca(r.medir(bien),60.0f,0.3f) && bien, "ruido: tolera desbordamiento de micros()");
   }
 
   // ---- Formato de las tres magnitudes con el publicador real ----
@@ -150,11 +225,11 @@ int main() {
     mock::temperaturaDHT = 23.4f;
     setup();
     MedidorO3 o3( 0.0f, NAN );
-    MedidorTemperatura t;
-    MedidorRuido r( 0.0f, NAN );
+    MedidorTemperatura t(0.0f);
+    MedidorRuido r;
     t.iniciar();
     auto cicloTemperatura = [&]() {
-      ejecutarCiclo( o3, t, r, Config::ModoSensor::Desactivado, true, Config::ModoSensor::Desactivado );
+      ejecutarCiclo( o3, t, r, Config::ModoSensor::Desactivado, Config::ModoSensor::Publicacion, Config::ModoSensor::Desactivado );
     };
     historial.clear();
     cicloTemperatura();
@@ -179,9 +254,9 @@ int main() {
   // ---- Ciclo con los sensores calibrados, diagnóstico y datos inválidos ----
   {
     using Config::ModoSensor;
-    MedidorO3 o3( -42.54f, 0.0f );
-    MedidorTemperatura t;
-    MedidorRuido r( 0.10f, 60.0f );
+    MedidorO3 o3( -42.54f, 0.0f, 0.05f );
+    MedidorTemperatura t(0.0f);
+    MedidorRuido r(0.07f,60.0f,0.001f,0.5f);
     o3.iniciar();
     t.iniciar();
     mock::reloj += Config::O3_ESTABILIZACION_MS;
@@ -190,31 +265,45 @@ int main() {
       static int i = 0;
       if ( pin == Config::PIN_O3_VGAS ) return adc( 1.48f );
       if ( pin == Config::PIN_O3_VREF ) return adc( 1.50f );
-      return ( i++ % 2 ) ? adc( 1.75f ) : adc( 1.55f );
+      return adc(1.65f + 0.10f * seno(1000.0f, i++));
     };
     historial.clear();
-    ejecutarCiclo( o3, t, r, ModoSensor::Diagnostico, true, ModoSensor::Diagnostico );
+    ejecutarCiclo( o3, t, r, ModoSensor::Diagnostico, ModoSensor::Publicacion, ModoSensor::Diagnostico );
     comprobar( historial.size() == 1 && historial[0].major >> 8 == TIPO_TEMPERATURA,
                 "diagnóstico: ni el ruido ni el ozono calibrados llegan a BLE" );
     historial.clear();
-    ejecutarCiclo( o3, t, r, ModoSensor::Publicacion, true, ModoSensor::Publicacion );
+    ejecutarCiclo( o3, t, r, ModoSensor::Publicacion, ModoSensor::Publicacion, ModoSensor::Publicacion );
     comprobar( historial.size() == 3, "publicación: las tres medidas válidas llegan a BLE" );
     if ( historial.size() == 3 ) {
       comprobar( historial[0].major >> 8 == TIPO_O3 && historial[1].major >> 8 == TIPO_TEMPERATURA
                   && historial[2].major >> 8 == TIPO_RUIDO, "cada magnitud conserva su tipo" );
       comprobar( ( historial[0].major & 0xFF ) == ( historial[2].major & 0xFF ), "las tres magnitudes comparten contador" );
     }
+    historial.clear();
+    ejecutarCiclo(o3, t, r, ModoSensor::Diagnostico, ModoSensor::Diagnostico, ModoSensor::Diagnostico);
+    comprobar(historial.empty(), "diagnóstico: no anuncia ninguna magnitud aunque sea válida");
+    MedidorTemperatura sinAjuste;
+    historial.clear();
+    ejecutarCiclo(o3, sinAjuste, r, ModoSensor::Desactivado, ModoSensor::Publicacion, ModoSensor::Desactivado);
+    comprobar(historial.empty(), "publicación: temperatura sin calibración bloqueada");
     mock::analogico = []( int ) { return 0; };
     historial.clear();
-    ejecutarCiclo( o3, t, r, ModoSensor::Publicacion, true, ModoSensor::Publicacion );
+    ejecutarCiclo( o3, t, r, ModoSensor::Publicacion, ModoSensor::Publicacion, ModoSensor::Publicacion );
     comprobar( historial.size() == 1 && historial[0].major >> 8 == TIPO_TEMPERATURA,
                 "publicación: entradas analógicas inválidas no se anuncian" );
     mock::temperaturaDHT = NAN;
     historial.clear();
-    ejecutarCiclo( o3, t, r, ModoSensor::Publicacion, true, ModoSensor::Publicacion );
+    ejecutarCiclo( o3, t, r, ModoSensor::Publicacion, ModoSensor::Publicacion, ModoSensor::Publicacion );
     comprobar( historial.empty(), "publicación: ciclo con las tres magnitudes inválidas no emite" );
   }
 
+  // Comprobación del perfil del repositorio: los tres sensores sin calibrar,
+  // sin generar publicidad de magnitudes que aún no se pueden validar.
+  historial.clear();
+  mock::temperaturaDHT=23.0f;
+  mock::analogico=senoADC(1000.0f,0.05f);
+  loop();
+  comprobar(historial.empty(), "perfil por defecto: ninguno de los sensores sin calibrar publica");
   printf( "\n%d de %d tests correctos\n", ok, ok + fallos );
   return fallos ? 1 : 0;
 }

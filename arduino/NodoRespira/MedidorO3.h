@@ -23,13 +23,17 @@ private:
   bool estabilizado = false;
   float ultimoVgas = NAN;
   float ultimoVref = NAN;
+  float ultimaExcursion = NAN;
+  const float excursionMax;
 
 public:
   // sensibilidad: R, cero: R --> MedidorO3()
   MedidorO3( float sensibilidad = Config::O3_SENSIBILIDAD_NA_PPM,
-             float cero = Config::O3_OFFSET_CERO_V )
+             float cero = Config::O3_OFFSET_CERO_V,
+             float maxExcursion = Config::O3_MAX_EXCURSION_V )
     : offsetCero( cero ),
-      m( Conversiones::voltiosPorPpm( sensibilidad, Config::O3_GANANCIA_TIA_KV_A ) ) {}
+      m( Conversiones::voltiosPorPpm( sensibilidad, Config::O3_GANANCIA_TIA_KV_A ) ),
+      excursionMax(maxExcursion) {}
 
   // # effects: registra el instante de arranque (sin calibración automática).
   // iniciar()
@@ -43,12 +47,16 @@ public:
   float medir( bool & ok ) {
     float sumaGas = 0.0f, sumaRef = 0.0f;
     bool adcValido = true;
+    int minimoDelta = Config::ADC_MAXIMO, maximoDelta = -Config::ADC_MAXIMO;
     for ( int i = 0; i < Config::O3_MUESTRAS_MEDIDA; i++ ) {
       int gas = analogRead( Config::PIN_O3_VGAS );
       int ref = analogRead( Config::PIN_O3_VREF );
       if ( gas <= 0 || gas >= Config::ADC_MAXIMO || ref <= 0 || ref >= Config::ADC_MAXIMO ) {
         adcValido = false;
       }
+      int delta = gas - ref;
+      if ( delta < minimoDelta ) minimoDelta = delta;
+      if ( delta > maximoDelta ) maximoDelta = delta;
       sumaGas += gas;
       sumaRef += ref;
       delay( 5 );
@@ -57,6 +65,7 @@ public:
                                          Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO );
     ultimoVref = Conversiones::voltios( sumaRef / Config::O3_MUESTRAS_MEDIDA,
                                          Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO );
+    ultimaExcursion = Conversiones::voltios(maximoDelta - minimoDelta, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO);
     // Vref debe estar cerca de V+/2. Banda amplia de diagnóstico, no
     // sustituye a comprobar físicamente alimentación, búfer y cableado.
     bool referenciaValida = ultimoVref >= 1.2f && ultimoVref <= 1.8f;
@@ -64,7 +73,8 @@ public:
       estabilizado = true;
     }
     float ppm = Conversiones::ppmO3( ultimoVgas, ultimoVref, offsetCero, m );
-    ok = adcValido && referenciaValida && estabilizado && isfinite( ppm )
+    ok = adcValido && referenciaValida && estabilizado && isfinite(excursionMax) &&
+         excursionMax > 0.0f && ultimaExcursion <= excursionMax && isfinite( ppm )
          && ppm >= 0.0f && ppm <= Config::O3_MAX_PPM;
     return ok ? ppm : NAN;
   }
@@ -73,6 +83,8 @@ public:
   float getUltimoVgas() const { return ultimoVgas; }
   // getUltimoVref() --> R
   float getUltimoVref() const { return ultimoVref; }
+  // getUltimaExcursion() --> R
+  float getUltimaExcursion() const { return ultimaExcursion; }
   // estaEstabilizado() --> B
   bool estaEstabilizado() const { return estabilizado; }
 };
