@@ -56,6 +56,9 @@ public class LoginActivity extends AppCompatActivity {
         email = Ui.campo(c, "Correo", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         clave = Ui.campo(c, "Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
+        Ui.boton(c, getString(com.nodia.respira.R.string.recuperar_acceso_login), Ui.BOTON_TEXTO,
+                v -> RecuperarActivity.abrirDesdeLogin(this, Ui.leer(email)));
+
         entrar = Ui.boton(c, "Entrar", Ui.BOTON_LLENO, v -> entrar());
         Ui.boton(c, "¿No tienes cuenta? Crear cuenta", Ui.BOTON_TEXTO, v -> {
             startActivity(new Intent(this, RegistroActivity.class));

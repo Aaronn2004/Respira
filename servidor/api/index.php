@@ -23,6 +23,8 @@ require_once __DIR__ . '/../logica/Puntos.php';
 require_once __DIR__ . '/../logica/Comunidad.php';
 require_once __DIR__ . '/../logica/Flota.php';
 require_once __DIR__ . '/../logica/Simulador.php';
+require_once __DIR__ . '/recuperacion.php';
+require_once __DIR__ . '/enlaces.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -135,37 +137,27 @@ function config(): array {
 }
 
 // --------------------------------------------------------------
-// # Envía un correo de texto por SMTP con PHPMailer (servidor/lib).
-// # Si falla, lo apunta en el registro de errores de PHP y devuelve false.
+// # Adaptación del alta síncrona al transporte común (Composer, PHPMailer 7).
+// # Si falla devuelve false, sin publicar diagnósticos del transporte.
 // # effects: abre una conexión SMTP.
 // smtp: {host?, puerto?, usuario, clave, nombre?}, para: Text, asunto: Text, texto: Text --> enviarSmtp() --> B
 // --------------------------------------------------------------
 function enviarSmtp(array $smtp, string $para, string $asunto, string $texto): bool {
-    require_once __DIR__ . '/../lib/PHPMailer/Exception.php';
-    require_once __DIR__ . '/../lib/PHPMailer/PHPMailer.php';
-    require_once __DIR__ . '/../lib/PHPMailer/SMTP.php';
-    $m = new PHPMailer\PHPMailer\PHPMailer(true);
     try {
         $puerto = (int) ($smtp['puerto'] ?? 587);
-        $m->isSMTP();
-        $m->Host = $smtp['host'] ?? 'smtp.gmail.com';
-        $m->Port = $puerto;
-        $m->SMTPSecure = $puerto === 465 ? PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS : PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
-        $m->SMTPAuth = true;
-        $m->Username = $smtp['usuario'];
-        $m->Password = str_replace(' ', '', (string) $smtp['clave']);   // Google muestra la clave de aplicación con espacios
-        $m->Timeout = 10;
-        $m->CharSet = 'UTF-8';
-        $m->setFrom($smtp['usuario'], $smtp['nombre'] ?? 'Respira');
-        $m->addAddress($para);
-        $m->Subject = $asunto;
-        $m->Body = $texto;
-        return $m->send();
+        $emisor = new CorreoRecuperacionSmtp([
+            'host' => $smtp['host'] ?? 'smtp.gmail.com', 'puerto' => $puerto,
+            'cifrado' => $puerto === 465 ? 'smtps' : 'starttls',
+            'usuario' => $smtp['usuario'] ?? '', 'remitente' => $smtp['usuario'] ?? '',
+            'clave' => str_replace(' ', '', (string) ($smtp['clave'] ?? '')),
+            'nombre' => $smtp['nombre'] ?? 'Respira',
+        ]);
+        $ok = $emisor($para, $asunto, $texto);
     } catch (Throwable $e) {
-        $GLOBALS['respira_correo_error'] = "{$m->Host}:{$m->Port} → " . ($m->ErrorInfo ?: $e->getMessage());
-        error_log('Respira: no se pudo enviar el correo a ' . $para . ': ' . $GLOBALS['respira_correo_error']);
-        return false;
+        $ok = false;
     }
+    if (!$ok) $GLOBALS['respira_correo_error'] = 'No se pudo enviar el correo por SMTP.';
+    return $ok;
 }
 
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -181,6 +173,10 @@ $p = $ruta === '/' ? [] : explode('/', trim($ruta, '/'));
 $n = count($p);
 
 try {
+    // Recuperación tiene configuración propia: no arranca el simulador ni carga api/config.php.
+    if (($p[0] ?? '') === 'recuperaciones') {
+        atenderRecuperacion($ruta, $metodo);
+    }
     $cfg = config();
     $bd = $cfg['pdo'];
     $pre = $cfg['prefijo'] ?? '';
@@ -265,12 +261,32 @@ try {
             (string) ($c['clave'] ?? ''), !empty($c['acepta'])));
     }
     // Enlace del correo de alta para que el trabajador cambie su contraseña
+    if ($n === 2 && $r === 'enlaces' && in_array($p[1], ['validar', 'restablecer'], true)) {
+        if ($metodo !== 'POST') {
+            header('Allow: POST');
+            responder(405, ['error' => 'Utiliza POST con un cuerpo JSON.']);
+        }
+        foreach ($c as $valor) {
+            if (!is_string($valor)) { throw new DatosNoValidosException('Los campos deben ser texto.'); }
+        }
+        $enlace = $c['token'] ?? '';
+        limitarEnlaceAlta($enlace, $cfg, $_SERVER['REMOTE_ADDR'] ?? '');
+        if ($p[1] === 'validar') { responder(200, $cuentas->validarEnlace($enlace)); }
+        $cuentas->usarEnlace($enlace, $c['clave'] ?? '');
+        responder(200, ['ok' => true]);
+    }
     if ($n === 2 && $r === 'enlaces') {
+        if ($metodo === 'GET' || $metodo === 'POST') {
+            limitarEnlaceAlta($p[1], $cfg, $_SERVER['REMOTE_ADDR'] ?? '');
+        }
         if ($metodo === 'GET') {
             responder(200, $cuentas->verEnlace($p[1]));
         }
         if ($metodo === 'POST') {
-            responder(200, ['email' => $cuentas->usarEnlace($p[1], (string) ($c['clave'] ?? ''))]);
+            if (!is_string($c['clave'] ?? null)) {
+                throw new DatosNoValidosException('Escribe una contraseña.', 'clave');
+            }
+            responder(200, ['email' => $cuentas->usarEnlace($p[1], $c['clave'])]);
         }
     }
 
@@ -393,6 +409,10 @@ try {
 } catch (DemasiadasException $e) {
     responder(429, ['error' => $e->getMessage()]);
 } catch (Throwable $e) {
-    error_log('[Respira] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+    if (in_array($p[0] ?? '', ['recuperaciones', 'enlaces'], true)) {
+        error_log('[Respira] Fallo interno de recuperación (' . get_class($e) . ')');
+    } else {
+        error_log('[Respira] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+    }
     responder(500, ['error' => 'Error del servidor']);
 }

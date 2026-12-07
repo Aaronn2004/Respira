@@ -1,0 +1,16 @@
+{
+    "name": "nodia/respira-servidor",
+    "description": "Transporte SMTP de recuperación de Respira",
+    "type": "project",
+    "require": {
+        "php": ">=8.2",
+        "ext-openssl": "*",
+        "ext-mbstring": "*",
+        "ext-pdo": "*",
+        "phpmailer/phpmailer": "^7.0"
+    },
+    "config": {
+        "allow-plugins": false,
+        "sort-packages": true
+    }
+}

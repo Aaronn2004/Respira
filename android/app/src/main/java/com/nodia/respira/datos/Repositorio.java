@@ -883,6 +883,11 @@ public final class Repositorio {
         return usuario != null && token != null;
     }
 
+    /** Operación pública: no consulta ni actualiza la sesión actual. */
+    public void solicitarRecuperacion(String email, ApiRespira.Listo<ResultadoRecuperacion> hecho) {
+        api.solicitarRecuperacion(email, resultado -> hiloPrincipal.post(() -> hecho.ok(resultado)));
+    }
+
     // token de la sesión (para mandar las mediciones a su nombre)
     // --------------------------------------------------------------
     // +
