@@ -7,9 +7,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { once } = require('node:events');
 const { setTimeout: pausa } = require('node:timers/promises');
+const readline = require('node:readline');
 
 const manual = process.argv.includes('--manual');
 const conNavegador = process.argv.includes('--browser');
+const androidManual = process.argv.includes('--android');
+const androidSmoke = process.argv.includes('--android-smoke');
 const php = process.env.RESPIRA_PHP || (process.platform === 'win32' ? 'C:/xampp/php/php.exe' : 'php');
 const extensionDir = process.env.RESPIRA_PHP_EXT || (process.platform === 'win32' ? 'C:/xampp/php/ext' : '');
 const opciones = ['-n', ...(extensionDir ? ['-d', 'extension_dir=' + extensionDir] : []),
@@ -270,7 +273,8 @@ async function principal() {
   await fs.writeFile(path.join(dir, 'respira-web-qa'), 'entorno ficticio APP-01b');
   const port = await puertoLocal();
   const base = 'http://127.0.0.1:' + port;
-  const env = { ...process.env, RESPIRA_WEB_QA_DIR: dir, RESPIRA_WEB_QA_PORT: String(port) };
+  const env = { ...process.env, RESPIRA_WEB_QA_DIR: dir, RESPIRA_WEB_QA_PORT: String(port),
+    RESPIRA_WEB_QA_ANDROID: androidManual || androidSmoke ? '1' : '0' };
   const datos = JSON.parse(execFileSync(php, [...opciones, fixture], { env, encoding: 'utf8' }));
   const server = spawn(php, [...opciones, '-S', '127.0.0.1:' + port, '-t', publico, fixture], { env, stdio: 'ignore', windowsHide: true });
   async function api(ruta, json, sesion) {
@@ -281,6 +285,10 @@ async function principal() {
   }
   try {
     await esperar(async () => (await fetch(base + '/web/restablecer.html')).ok);
+    if (androidManual || androidSmoke) {
+      await modoAndroid(base, dir, env, api);
+      return;
+    }
     await prueba('QA real: alta admin, correo en archivo, acceso inicial y recuperación con respuesta genérica', async () => {
       datos.admin = (await (await api('/sesiones', { email: 'admin@example.test', clave: inicial, cliente: 'web' })).json()).token;
       const alta = await api('/panel/trabajadores', { nombre: 'Persona Trabajadora', email: 'trabajador@example.test',
@@ -323,6 +331,71 @@ async function principal() {
       await fs.rm(real, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
     }
   }
+}
+
+async function modoAndroid(base, dir, env, api) {
+  const worker = path.join(__dirname, '../../servidor/bin/procesar_recuperaciones.php');
+  const emitidos = new Set();
+  async function procesar() {
+    const salida = execFileSync(php, [...opciones, worker], { encoding: 'utf8',
+      env: { ...env, RESPIRA_RECUPERACION_CONFIG: path.join(dir, 'recuperacion.config.php'), RESPIRA_RECUPERACION_ACTIVA: '' } });
+    const enlaces = [];
+    for (const nombre of (await fs.readdir(dir)).filter(n => n.startsWith('mensaje-'))) {
+      if (emitidos.has(nombre)) continue;
+      const datos = JSON.parse(await fs.readFile(path.join(dir, nombre), 'utf8'));
+      const fragmento = datos.texto.match(/#token=[a-f0-9]{64}/)?.[0];
+      if (fragmento) enlaces.push({ para: datos.para, enlace: base + '/web/restablecer.html' + fragmento, fragmento });
+      emitidos.add(nombre);
+    }
+    return { salida, enlaces };
+  }
+  if (androidSmoke) {
+    await prueba('Android QA HTTP: solicitud pública real, respuesta genérica, cola, worker y reset', async () => {
+      const email = 'vecina@example.test';
+      const inicio = await api('/sesiones', { email, clave: inicial });
+      const sesion = (await inicio.json()).token;
+      assert.equal(inicio.status, 201);
+      const a = await api('/recuperaciones', { email });
+      const b = await api('/recuperaciones', { email: 'nadie@example.test' });
+      assert.equal(a.status, 202);
+      assert.equal(b.status, 202);
+      assert.deepEqual(await a.json(), await b.json());
+      assert.equal((await api('/yo', null, sesion)).status, 200);
+      const antes = await fs.readdir(dir);
+      assert.equal(antes.filter(n => n.startsWith('solicitud-')).length, 2);
+      assert.equal(antes.filter(n => n.startsWith('mensaje-')).length, 0);
+      const { enlaces } = await procesar();
+      assert.equal(enlaces.length, 1);
+      assert.equal(enlaces[0].para, email);
+      const token = enlaces[0].fragmento.slice(7);
+      assert.equal((await fetch(enlaces[0].enlace)).status, 200);
+      assert.equal((await api('/recuperaciones/validar', { token })).status, 200);
+      const peticion = { token, clave: nueva, confirmacion: nueva };
+      assert.equal((await api('/recuperaciones/restablecer', peticion)).status, 200);
+      assert.equal((await api('/recuperaciones/restablecer', peticion)).status, 400);
+      assert.equal((await api('/yo', null, sesion)).status, 401);
+      assert.equal((await api('/sesiones', { email, clave: inicial })).status, 401);
+      assert.equal((await api('/sesiones', { email, clave: nueva })).status, 201);
+    });
+    return;
+  }
+  console.log('API: ' + base + '/api/index.php');
+  console.log('Puerto QA: ' + new URL(base).port);
+  console.log('Cuentas ficticias: vecina@example.test y trabajador-android@example.test');
+  console.log('Contraseña inicial de la fixture: ' + inicial);
+  console.log('Correo simulado: ' + dir + path.sep + 'mensaje-*.json');
+  console.log('Pulsa Enter para ejecutar el worker local o escribe salir para detener y limpiar.');
+  const lector = readline.createInterface({ input: process.stdin, output: process.stdout });
+  process.once('SIGINT', () => lector.close());
+  process.once('SIGTERM', () => lector.close());
+  try {
+    for await (const linea of lector) {
+      if (linea.trim().toLowerCase() === 'salir') break;
+      const { salida, enlaces } = await procesar();
+      console.log(salida.trim());
+      for (const { para, enlace } of enlaces) console.log(para + ' → ' + enlace);
+    }
+  } finally { lector.close(); }
 }
 
 principal().catch(error => { console.error(error.stack); process.exitCode = 1; });

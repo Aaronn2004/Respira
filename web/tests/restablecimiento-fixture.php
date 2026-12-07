@@ -15,6 +15,14 @@ if (PHP_SAPI === 'cli') {
     crearUsuario($bd, 'A-0001', 'admin', 'admin@example.test', 'InicioQA2026!');
     crearUsuario($bd, 'U-10001', 'vecino', 'vecina@example.test', 'InicioQA2026!');
     crearUsuario($bd, 'T-0100', 'trabajador', 'historico@example.test', 'InicioQA2026!');
+    if (getenv('RESPIRA_WEB_QA_ANDROID') === '1') {
+        crearUsuario($bd, 'T-0101', 'trabajador', 'trabajador-android@example.test', 'InicioQA2026!');
+        $cfg = ['activa' => true, 'modo' => 'prueba', 'publico' => $dir . '/publico',
+            'url' => 'https://respira.example.test/web/restablecer.html',
+            'limites_dir' => $dir, 'cola_dir' => $dir, 'prueba_dir' => $dir,
+            'bd' => ['dsn_prueba' => 'sqlite:' . $dir . '/datos.sqlite', 'prefijo' => '']];
+        file_put_contents($dir . '/recuperacion.config.php', '<?php return ' . var_export($cfg, true) . ';');
+    }
     $ahora = (int) (microtime(true) * 1000);
     $tokens = [];
     foreach (['historico' => 3600000, 'caducado' => -1000] as $caso => $diferencia) {
@@ -38,7 +46,8 @@ if (str_starts_with($path, '/api/index.php/')) {
     putenv('RESPIRA_SIMULACION=0');
     putenv('RESPIRA_CORREO_ARCHIVO=' . $dir . '/alta.txt');
     putenv('RESPIRA_ENLACES_LIMITES_DIR=' . $dir);
-    putenv('RESPIRA_RECUPERACION_CONFIG=');
+    $cfg = getenv('RESPIRA_WEB_QA_ANDROID') === '1' ? $dir . '/recuperacion.config.php' : '';
+    putenv('RESPIRA_RECUPERACION_CONFIG=' . $cfg);
     putenv('RESPIRA_RECUPERACION_ACTIVA=');
     putenv('RESPIRA_RECUPERACION_MODO=prueba');
     putenv('RESPIRA_RECUPERACION_PRUEBA_DIR=' . $dir);

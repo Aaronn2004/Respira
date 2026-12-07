@@ -30,5 +30,7 @@ public class FormularioRecuperacionTest {
         assertEquals(120, limite.length());
         assertNull(FormularioRecuperacion.validarCorreo(limite));
         assertEquals(FormularioRecuperacion.ErrorCorreo.LARGO, FormularioRecuperacion.validarCorreo("a" + limite));
+        assertEquals(FormularioRecuperacion.ErrorCorreo.LARGO,
+                FormularioRecuperacion.validarCorreo("ñ".repeat(60) + "@correo.com"));
     }
 }

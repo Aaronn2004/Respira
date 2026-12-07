@@ -1,6 +1,7 @@
 package com.nodia.respira.ui;
 
 import com.nodia.respira.datos.Reglas;
+import java.nio.charset.StandardCharsets;
 
 /** Validación de presentación. No verifica la existencia de cuentas ni solicita recuperaciones. */
 public final class FormularioRecuperacion {
@@ -13,7 +14,7 @@ public final class FormularioRecuperacion {
     public static ErrorCorreo validarCorreo(String texto) {
         String correo = correoInicial(texto);
         if (correo.isEmpty()) return ErrorCorreo.VACIO;
-        if (correo.length() > 120) return ErrorCorreo.LARGO;
+        if (correo.getBytes(StandardCharsets.UTF_8).length > 120) return ErrorCorreo.LARGO;
         return Reglas.esEmail(correo) ? null : ErrorCorreo.FORMATO;
     }
 }
