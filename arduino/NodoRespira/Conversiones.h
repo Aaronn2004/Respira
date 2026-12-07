@@ -23,7 +23,7 @@ namespace Conversiones {
   const uint8_t TIPO_TEMPERATURA = 12;
   const uint8_t TIPO_RUIDO = 13;
 
-  const float RUIDO_DB_MIN = 30.0f;   // por debajo, el KY-037 solo ve ruido eléctrico
+  const float RUIDO_DB_MIN = 30.0f;   // intervalo admitido por la API
   const float RUIDO_DB_MAX = 130.0f;
 
   // --------------------------------------------------------------
@@ -42,26 +42,24 @@ namespace Conversiones {
   }
 
   // --------------------------------------------------------------
-  // # Resta el cero calibrado y satura en cero el ruido que produciría ppm negativas.
+  // # Resta el cero calibrado; devuelve NaN ante parámetros inválidos.
   // vGas: R, vRef: R, offsetCero: R, m: R --> ppmO3() --> R
   // --------------------------------------------------------------
   inline float ppmO3( float vGas, float vRef, float offsetCero, float m ) {
-    float ppm = ( vGas - ( vRef + offsetCero ) ) / m;
-    return ppm < 0.0f ? 0.0f : ppm;
+    if ( !isfinite( vGas ) || !isfinite( vRef ) || !isfinite( offsetCero )
+         || !isfinite( m ) || m >= 0.0f ) return NAN;
+    return ( vGas - ( vRef + offsetCero ) ) / m;
   }
 
   // --------------------------------------------------------------
-  // # Aplica 20·log10 al cociente de amplitudes y acota la estimación a 30..130 dB.
+  // # Aplica 20·log10; descarta estimaciones fuera del intervalo 30..130 dB.
   // vpp: R, vppRef: R, dbRef: R --> decibelios() --> R
   // --------------------------------------------------------------
   inline float decibelios( float vpp, float vppRef, float dbRef ) {
-    if ( vpp <= 0.0f || vppRef <= 0.0f ) {
-      return RUIDO_DB_MIN;
-    }
+    if ( !isfinite( vpp ) || !isfinite( vppRef ) || !isfinite( dbRef )
+         || vpp <= 0.0f || vppRef <= 0.0f ) return NAN;
     float db = dbRef + 20.0f * log10f( vpp / vppRef );
-    if ( db < RUIDO_DB_MIN ) return RUIDO_DB_MIN;
-    if ( db > RUIDO_DB_MAX ) return RUIDO_DB_MAX;
-    return db;
+    return db >= RUIDO_DB_MIN && db <= RUIDO_DB_MAX ? db : NAN;
   }
 
   // --------------------------------------------------------------

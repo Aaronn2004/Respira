@@ -39,7 +39,7 @@ public:
   // --------------------------------------------------------------
   float medir( bool & ok ) {
     float c = elDHT.readTemperature();
-    ok = !isnan( c );
+    ok = isfinite( c ) && c >= 0.0f && c <= 50.0f;
     return ok ? c : 0.0f;
   }
 };

@@ -31,6 +31,8 @@ inline void pinMode(int, int) {}
 inline void digitalWrite(int, int) {}
 inline void delay(unsigned long ms) { mock::reloj += ms; }
 inline unsigned long millis() { return mock::reloj++; }
+#define AR_DEFAULT 0
+inline void analogReference(int) {}
 inline void analogReadResolution(int) {}
 inline int analogRead(int pin) { return mock::analogico(pin); }
 struct SerialMock {

@@ -26,7 +26,7 @@ Cuentas, préstamos, puntos, regalos, canjes y percepciones: también en el serv
 | Parte | Estado |
 |---|---|
 | Mapa con Google Maps (app y web) | Real (necesita clave, ver abajo) |
-| Medidas del sensor (O₃, temperatura, ruido) | **Reales** (`arduino/`), sin valores simulados. Ruido en dB aproximados (KY-037 calibrado con el móvil) |
+| Medidas del sensor (O₃, temperatura, ruido) | Firmware (`arduino/`) compilado, con puesta en marcha física y calibraciones pendientes; no anuncia magnitudes analógicas sin comprobar. Ver `doc/arduino.md`. |
 | Sensor → app → servidor | **Real**: la app escucha el beacon de SU sensor, añade ubicación y lo envía a `POST /mediciones`; sin red, lo guarda y lo manda en lote después |
 | Zonas y sus valores | La API proporciona zonas y series para Android y la web. La web muestra los ocho espacios del Grau i Platja. |
 | Cuentas (app y panel) y sesión | **Servidor**: contraseñas con hash, token de sesión, roles comprobados en el servidor |
@@ -93,7 +93,7 @@ Resumen: BD `respira` → importar `servidor/bd/esquema.sql` (o `actualizar_desd
 
 | Parte | Cómo | Tests |
 |---|---|---|
-| Arduino | `g++ -std=c++17 -I arduino/tests/mocks -I arduino/NodoRespira -x c++ arduino/tests/NodoRespiraTest.cpp -o t && ./t` | 26 |
+| Arduino | `g++ -std=c++17 -I arduino/tests/mocks -I arduino/NodoRespira arduino/tests/NodoRespiraTest.cpp -o /tmp/respira-nodo-test && /tmp/respira-nodo-test` | 55 |
 | Lógica PHP | `LogicaTest`, `CuentasTest`, `PuntosTest`, `ComunidadFlotaTest` (`php servidor/tests/…`) | 15 + 12 + 11 + 13 |
 | API REST | `php servidor/tests/ApiTest.php` | 23 |
 | Simulación, huecos, alertas y picos | `php servidor/tests/SimuladorTest.php` | 5 |
