@@ -110,14 +110,62 @@ function config(): array {
     }
     $archivo = getenv('RESPIRA_CORREO_ARCHIVO');     // tests: el correo se escribe en un archivo
     $remite = $c['correo_remitente'] ?? ('no-responder@' . preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? 'localhost'));
-    $c['correo'] = function ($para, $asunto, $texto) use ($archivo, $remite) {
+    $smtp = $c['smtp'] ?? null;      // config.php: cuenta de correo (p. ej. Gmail) para enviar por SMTP
+    $c['correo'] = function ($para, $asunto, $texto) use ($archivo, $remite, $smtp) {
         if ($archivo) {
             return (bool) file_put_contents($archivo, "$para\n$asunto\n$texto\n", FILE_APPEND);
         }
-        return @mail($para, '=?UTF-8?B?' . base64_encode($asunto) . '?=', $texto,
+        if ($smtp) {
+            // Prueba el puerto de config.php y, si falla, el otro (587 STARTTLS <-> 465 SSL)
+            $puerto = (int) ($smtp['puerto'] ?? 587);
+            $errores = [];
+            foreach ([$puerto, $puerto === 465 ? 587 : 465] as $intento) {
+                if (enviarSmtp(['puerto' => $intento] + $smtp, $para, $asunto, $texto)) return true;
+                $errores[] = $GLOBALS['respira_correo_error'] ?? "puerto $intento: error";
+            }
+            $GLOBALS['respira_correo_error'] = implode(' | ', $errores);
+            return false;
+        }
+        $ok = @mail($para, '=?UTF-8?B?' . base64_encode($asunto) . '?=', $texto,
             "From: Respira <$remite>\r\nContent-Type: text/plain; charset=UTF-8");
+        if (!$ok) $GLOBALS['respira_correo_error'] = "config.php no tiene el bloque 'smtp' y mail() del servidor ha fallado";
+        return $ok;
     };
     return $c;
+}
+
+// --------------------------------------------------------------
+// # Envía un correo de texto por SMTP con PHPMailer (servidor/lib).
+// # Si falla, lo apunta en el registro de errores de PHP y devuelve false.
+// # effects: abre una conexión SMTP.
+// smtp: {host?, puerto?, usuario, clave, nombre?}, para: Text, asunto: Text, texto: Text --> enviarSmtp() --> B
+// --------------------------------------------------------------
+function enviarSmtp(array $smtp, string $para, string $asunto, string $texto): bool {
+    require_once __DIR__ . '/../lib/PHPMailer/Exception.php';
+    require_once __DIR__ . '/../lib/PHPMailer/PHPMailer.php';
+    require_once __DIR__ . '/../lib/PHPMailer/SMTP.php';
+    $m = new PHPMailer\PHPMailer\PHPMailer(true);
+    try {
+        $puerto = (int) ($smtp['puerto'] ?? 587);
+        $m->isSMTP();
+        $m->Host = $smtp['host'] ?? 'smtp.gmail.com';
+        $m->Port = $puerto;
+        $m->SMTPSecure = $puerto === 465 ? PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS : PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+        $m->SMTPAuth = true;
+        $m->Username = $smtp['usuario'];
+        $m->Password = str_replace(' ', '', (string) $smtp['clave']);   // Google muestra la clave de aplicación con espacios
+        $m->Timeout = 10;
+        $m->CharSet = 'UTF-8';
+        $m->setFrom($smtp['usuario'], $smtp['nombre'] ?? 'Respira');
+        $m->addAddress($para);
+        $m->Subject = $asunto;
+        $m->Body = $texto;
+        return $m->send();
+    } catch (Throwable $e) {
+        $GLOBALS['respira_correo_error'] = "{$m->Host}:{$m->Port} → " . ($m->ErrorInfo ?: $e->getMessage());
+        error_log('Respira: no se pudo enviar el correo a ' . $para . ': ' . $GLOBALS['respira_correo_error']);
+        return false;
+    }
 }
 
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -216,6 +264,16 @@ try {
         responder(201, $cuentas->registrar((string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
             (string) ($c['clave'] ?? ''), !empty($c['acepta'])));
     }
+    // Enlace del correo de alta para que el trabajador cambie su contraseña
+    if ($n === 2 && $r === 'enlaces') {
+        if ($metodo === 'GET') {
+            responder(200, $cuentas->verEnlace($p[1]));
+        }
+        if ($metodo === 'POST') {
+            responder(200, ['email' => $cuentas->usarEnlace($p[1], (string) ($c['clave'] ?? ''))]);
+        }
+    }
+
     // ---------------- mi cuenta (app) ----------------
     if ($r === 'yo') {
         if (!$yo) {
@@ -310,9 +368,12 @@ try {
         if ($s === 'trabajadores') {
             if ($metodo === 'GET' && $n === 2) responder(200, $cuentas->trabajadores($yo));
             if ($metodo === 'POST' && $n === 2) {
-                responder(201, $cuentas->altaTrabajador($yo, (string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
+                $alta = $cuentas->altaTrabajador($yo, (string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
                     (string) ($c['num_empleado'] ?? ''), (string) ($c['servicio'] ?? ''), (string) ($c['clave'] ?? ''),
-                    isset($c['ayuntamiento']) ? (string) $c['ayuntamiento'] : null));
+                    isset($c['ayuntamiento']) ? (string) $c['ayuntamiento'] : null, $cfg['url_web']);
+                // Solo lo ve administración: el motivo exacto por el que no salió el correo
+                if (empty($alta['correo_enviado'])) $alta['correo_error'] = $GLOBALS['respira_correo_error'] ?? 'motivo desconocido';
+                responder(201, $alta);
             }
         }
     }

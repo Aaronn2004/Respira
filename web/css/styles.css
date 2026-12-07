@@ -712,6 +712,11 @@ html{scrollbar-gutter:stable}
 .tv-port>div{padding:14px 0;border-bottom:1px solid var(--line)}
 .tv-port dt{font-weight:700}
 .tv-port dd{margin:4px 0 0;color:var(--ink-2)}
+.tv-port>div{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:14px;align-items:center}
+.tv-port dt{display:contents}
+.tv-port-ic{grid-row:1 / span 2;display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:14px;background:var(--primary-soft);color:var(--primary)}
+.tv-port dt>span:last-child{grid-column:2;align-self:end}
+.tv-port dd{grid-column:2;align-self:start}
 #valores,#voluntariado,.tv h2[id]{scroll-margin-top:calc(77px + env(safe-area-inset-top,0px))}
 @media (max-width:600px){
   .pq{gap:8px;padding:12px 14px}

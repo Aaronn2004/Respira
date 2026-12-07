@@ -234,18 +234,25 @@ try {
         igual([200, 3], [$c, count(array_filter($l, fn($g) => $g['stock'] > 0))]);
         igual(409, pedir('POST', '/canjes', ['regalo' => 'g2'], $TOK['lucia'])[0]);
     });
-    prueba('trabajador: alta y acceso directo; no se puede cambiar ni recuperar la contraseña', function () use (&$TOK) {
+    prueba('trabajador: alta con correo; el enlace del correo cambia la contraseña', function () use (&$TOK) {
+        global $correo;
         $datos = ['nombre' => 'Pablo Sanz Gil', 'email' => 'psanz@ayto.es', 'num_empleado' => '104233', 'servicio' => 'Limpieza viaria'];
         [$c, $j] = pedir('POST', '/panel/trabajadores', $datos + ['clave' => 'corta'], $TOK['admin']);
         igual([400, ['clave']], [$c, array_keys($j['errores'])]);
         [$c, $j] = pedir('POST', '/panel/trabajadores', $datos + ['clave' => 'Trabajo2026!'], $TOK['admin']);
-        igual([201, 'T-0001'], [$c, $j['trabajador']['id']]);
-        cierto(!isset($j['enlace']) && !isset($j['token']), 'ya no hay enlace de activación');
+        igual([201, 'T-0001', true], [$c, $j['trabajador']['id'], $j['correo_enviado']]);
+        cierto(!isset($j['enlace']) && !isset($j['token']), 'el enlace solo va en el correo');
         [$c, $s] = pedir('POST', '/sesiones', ['email' => 'psanz@ayto.es', 'clave' => 'Trabajo2026!']);
         igual(201, $c);
         igual(200, pedir('GET', '/yo', null, $s['token'])[0]);
         igual(404, pedir('PUT', '/yo/clave', ['clave' => 'Personal2468!'], $s['token'])[0]);
         igual(404, pedir('POST', '/recuperaciones', ['email' => 'psanz@ayto.es'])[0]);
+        cierto(preg_match('~#clave/([0-9a-f]{64})~', (string) file_get_contents($correo), $m) === 1, 'correo con enlace');
+        [$c, $v] = pedir('GET', '/enlaces/' . $m[1]);
+        igual([200, 'valido', 'T-0001'], [$c, $v['estado'], $v['id']]);
+        igual(200, pedir('POST', '/enlaces/' . $m[1], ['clave' => 'Personal2468!'])[0]);
+        igual(201, pedir('POST', '/sesiones', ['email' => 'psanz@ayto.es', 'clave' => 'Personal2468!'])[0]);
+        igual(404, pedir('POST', '/enlaces/' . $m[1], ['clave' => 'Otra2468!xx'])[0], 'un solo uso');
         igual(404, pedir('POST', '/panel/trabajadores/T-0001/enlace', [], $TOK['admin'])[0], 'la ruta de reenviar ya no existe');
     });
     prueba('aviso emitido: se registra una vez y el historial lo devuelve sin identidad de usuario', function () use (&$TOK) {

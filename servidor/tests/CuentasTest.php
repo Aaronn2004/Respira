@@ -117,7 +117,7 @@ prueba('trabajador: entra con la contraseña que pone administración', function
     $primero = $c->iniciarSesion('psanz@ayto.es', 'Trabajo2026!', 'app');
     igual(['trabajador', false], [$primero['usuario']['rol'], isset($primero['usuario']['requiere_cambio_clave'])]);
     igual('T-0001', $c->usuarioDeSesion($primero['token'])['id']);
-    $r2 = $c->altaTrabajador($admin, 'Elena Mora Vidal', 'emora@ayto.es', '104587', 'Parques y jardines', 'Parques2026!');
+    $r2 = $c->altaTrabajador($admin, 'Elena Mora Vidal', 'emora@gmail.com', '104587', 'Parques y jardines', 'Parques2026!');
     igual('T-0002', $r2['trabajador']['id']);
     $e = lanza(ErroresDeCamposException::class, function () use ($c, $admin) {
         $c->altaTrabajador($admin, 'Otra Persona', 'psanz@ayto.es', '104587', 'Parques y jardines', 'Parques2026!'); });
@@ -129,7 +129,7 @@ prueba('trabajador: entra con la contraseña que pone administración', function
 prueba('trabajador: validaciones y solo administración', function () {
     [$bd, $c] = nuevas();
     $admin = $c->usuarioPorId('A-0001');
-    $e = lanza(ErroresDeCamposException::class, function () use ($c, $admin) { $c->altaTrabajador($admin, 'Pablo', 'p@gmail.com', '12', 'X', ''); });
+    $e = lanza(ErroresDeCamposException::class, function () use ($c, $admin) { $c->altaTrabajador($admin, 'Pablo', 'p-sin-arroba', '12', 'X', ''); });
     igual(['nombre', 'email', 'num_empleado', 'servicio', 'clave'], array_keys($e->errores));
     $e = lanza(ErroresDeCamposException::class, function () use ($c, $admin) {
         $c->altaTrabajador($admin, str_repeat('Ana ', 30), str_repeat('x', 113) . '@ayto.es', '654321', 'Movilidad', 'Inicio1234!');
@@ -138,6 +138,40 @@ prueba('trabajador: validaciones y solo administración', function () {
     crearUsuario($bd, 'A-0002', 'tecnico', 'tecnico@ayto.es', 'Tecnico2026!');
     lanza(ProhibidoException::class, function () use ($c) { $c->altaTrabajador($c->usuarioPorId('A-0002'), 'A B', 'a@ayto.es', '111111', 'Movilidad', 'Movilidad2026'); });
     lanza(NoAutorizadoException::class, function () use ($c) { $c->trabajadores(null); });
+});
+
+prueba('trabajador: el alta envía un correo con un enlace para cambiar la contraseña (48 h, un solo uso)', function () {
+    global $T, $correos;
+    [, $c] = nuevas();
+    $admin = $c->usuarioPorId('A-0001');
+    $r = $c->altaTrabajador($admin, 'Laura Gil Martí', 'lgil@gmail.com', '123456', 'Movilidad', 'Inicio2026x', null, 'https://x.es/respira/web/');
+    igual(true, $r['correo_enviado']);
+    igual(['lgil@gmail.com', 'Tu cuenta de Respira'], [$correos[0][0], $correos[0][1]]);
+    cierto(preg_match('~https://x\.es/respira/web/#clave/([0-9a-f]{64})~', $correos[0][2], $m) === 1, 'el correo lleva el enlace');
+    cierto(strpos($correos[0][2], 'Inicio2026x') === false, 'el correo no lleva la contraseña');
+    $v = $c->verEnlace($m[1]);
+    igual(['valido', $r['trabajador']['id']], [$v['estado'], $v['id']]);
+    $s = $c->iniciarSesion('lgil@gmail.com', 'Inicio2026x', 'app');
+    lanza(DatosNoValidosException::class, function () use ($c, $m) { $c->usarEnlace($m[1], 'corta'); });
+    lanza(DatosNoValidosException::class, function () use ($c, $m) { $c->usarEnlace($m[1], 'Inicio2026x'); });
+    igual('lgil@gmail.com', $c->usarEnlace($m[1], 'Nueva2026xy'));
+    igual(null, $c->usuarioDeSesion($s['token']), 'cierra las sesiones abiertas');
+    igual($r['trabajador']['id'], $c->iniciarSesion('lgil@gmail.com', 'Nueva2026xy', 'app')['usuario']['id']);
+    igual('no_valido', $c->verEnlace($m[1])['estado'], 'solo sirve una vez');
+    lanza(NoEncontradoException::class, function () use ($c, $m) { $c->usarEnlace($m[1], 'Otra2026xyz'); });
+    // caduca a las 48 h
+    $r2 = $c->altaTrabajador($admin, 'Otro Trabajador', 'otro@gmail.com', '123457', 'Movilidad', 'Inicio2026x', null, 'https://x.es/');
+    preg_match('~#clave/([0-9a-f]{64})~', $correos[1][2], $m2);
+    $T += 48 * Cuentas::HORA_MS + 1;
+    try {
+        igual('caducado', $c->verEnlace($m2[1])['estado']);
+        lanza(ConflictoException::class, function () use ($c, $m2) { $c->usarEnlace($m2[1], 'Nueva2026xy'); });
+    } finally {
+        $T -= 48 * Cuentas::HORA_MS + 1;
+    }
+    // sin dirección de la web no se envía nada, pero el alta se hace
+    $r3 = $c->altaTrabajador($admin, 'Tercer Trabajador', 'tercero@gmail.com', '123458', 'Movilidad', 'Inicio2026x');
+    igual([false, 2], [$r3['correo_enviado'], count($correos)]);
 });
 
 prueba('borrar cuenta: no con un sensor prestado; después borra sus datos', function () {
