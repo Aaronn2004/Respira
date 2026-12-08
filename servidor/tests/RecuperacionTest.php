@@ -85,15 +85,12 @@ prueba('token incorrecto, inexistente, de sesión y caducado: mismo error; caduc
     lanza(DatosNoValidosException::class, function () use ($r, $t) { $r->restablecer($t, 'NuevaSegura2027!', 'NuevaSegura2027!', 'ip1'); });
 });
 
-prueba('política de clave por rol, confirmación y errores no consumen el enlace', function () {
-    foreach (['vecino', 'trabajador'] as $rol) {
+prueba('política común, confirmación y errores no consumen el enlace', function () {
+    foreach (['vecino', 'trabajador', 'admin', 'tecnico', 'reparto'] as $rol) {
         [$bd, $r, $s] = escenarioRecuperacion($rol);
         $r->solicitar('persona@example.test', 'ip1');
         $t = tokenDeMensaje($s);
-        $malas = ['', 'corta', str_repeat('a', 73), "Valida123\0"];
-        if ($rol !== 'vecino') {
-            $malas = array_merge($malas, ['LargaSinNumeros', '123456789012', 'persona12345']);
-        }
+        $malas = ['', 'abcd12345', str_repeat('a', 73), "Valida1234\0", 'LargaSinNumeros', '123456789012', 'PERSONA12345'];
         foreach ($malas as $clave) {
             $e = lanza(ErroresDeCamposException::class, function () use ($r, $t, $clave) { $r->restablecer($t, $clave, $clave, 'ip1'); });
             cierto(isset($e->errores['clave']));

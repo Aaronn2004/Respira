@@ -189,11 +189,20 @@ try {
         igual(401, pedir('PUT', '/yo/seguimiento', ['favoritos' => []])[0]);
     });
     prueba('POST /usuarios: registro 201; errores por campo 400', function () {
-        [$c, $j] = pedir('POST', '/usuarios', ['nombre' => 'marcos', 'email' => 'marcos@correo.es', 'clave' => 'Marcos2026', 'acepta' => true]);
+        [$c, $j] = pedir('POST', '/usuarios', ['nombre' => 'marcos', 'email' => 'marcos@correo.es', 'clave' => 'Bici2026xy', 'acepta' => true]);
         igual(201, $c);
         cierto(strlen($j['token']) === 64, 'token');
         [$c, $j] = pedir('POST', '/usuarios', ['nombre' => 'marcos', 'email' => 'x', 'clave' => '1', 'acepta' => false]);
         igual([400, ['nombre', 'email', 'clave', 'acepta']], [$c, array_keys($j['errores'])]);
+    });
+    prueba('POST /usuarios: ni la clave débil ni los tipos JSON no textuales crean cuentas', function () {
+        $datos = ['nombre' => 'carmen', 'email' => 'carmen@example.test', 'acepta' => true];
+        foreach (['abcd12345', 'abcdefghij', '1234567890', 'CaRmEn1234', 1.234567890123e100, true, [], (object) [], null] as $clave) {
+            [$c, $j] = pedir('POST', '/usuarios', $datos + ['clave' => $clave]);
+            igual([400, ['clave']], [$c, array_keys($j['errores'])]);
+        }
+        igual(400, pedir('POST', '/usuarios', $datos)[0]);
+        igual(201, pedir('POST', '/usuarios', $datos + ['clave' => 'abcd123456'])[0], 'los intentos rechazados no crearon la cuenta');
     });
     prueba('panel: préstamo desde reparto y la app de Lucía ya lo ve', function () use (&$TOK) {
         igual(403, pedir('GET', '/panel/trabajadores', null, $TOK['reparto'])[0], 'reparto no ve trabajadores');
@@ -219,7 +228,7 @@ try {
         igual(false, $l[0]['mia'], 'sin sesión no es mía');
         [$c, $e] = pedir('PUT', '/percepciones/' . $p['id'], ['tipo' => 'aire', 'nivel' => 3], $TOK['lucia']);
         igual([200, 'aire'], [$c, $e['tipo']]);
-        [, $r] = pedir('POST', '/sesiones', ['email' => 'marcos@correo.es', 'clave' => 'Marcos2026']);
+        [, $r] = pedir('POST', '/sesiones', ['email' => 'marcos@correo.es', 'clave' => 'Bici2026xy']);
         igual(403, pedir('DELETE', '/percepciones/' . $p['id'], null, $r['token'])[0], 'de otra persona');
         igual(200, pedir('POST', '/percepciones/' . $p['id'], null, $TOK['lucia'], ['X-HTTP-Method-Override' => 'DELETE'])[0], 'override');
         igual(0, count(pedir('GET', '/percepciones')[1]));
@@ -232,8 +241,13 @@ try {
     prueba('trabajador: alta con correo; el enlace del correo cambia la contraseña', function () use (&$TOK) {
         global $correo;
         $datos = ['nombre' => 'Pablo Sanz Gil', 'email' => 'psanz@ayto.es', 'num_empleado' => '104233', 'servicio' => 'Limpieza viaria'];
-        [$c, $j] = pedir('POST', '/panel/trabajadores', $datos + ['clave' => 'corta'], $TOK['admin']);
-        igual([400, ['clave']], [$c, array_keys($j['errores'])]);
+        foreach (['corta', 'PSANZ12345', 1.234567890123e100, true, [], (object) [], null] as $clave) {
+            [$c, $j] = pedir('POST', '/panel/trabajadores', $datos + ['clave' => $clave], $TOK['admin']);
+            igual([400, ['clave']], [$c, array_keys($j['errores'])]);
+        }
+        igual(400, pedir('POST', '/panel/trabajadores', $datos, $TOK['admin'])[0]);
+        igual(403, pedir('POST', '/panel/trabajadores', $datos + ['clave' => true], $TOK['reparto'])[0]);
+        igual('', file_get_contents($correo), 'las altas rechazadas no envían correo');
         [$c, $j] = pedir('POST', '/panel/trabajadores', $datos + ['clave' => 'Trabajo2026!'], $TOK['admin']);
         igual([201, 'T-0001', true], [$c, $j['trabajador']['id'], $j['correo_enviado']]);
         cierto(!isset($j['enlace']) && !isset($j['token']), 'el enlace solo va en el correo');

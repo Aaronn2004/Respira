@@ -2112,7 +2112,7 @@ function vTrabajadores(){
      <div class="clave-gen"><input class="input mono" id="t-p1" type="text" data-bind="f.tp1" value="${esc(f.tp1||(f.tp1=claveAleatoria(f.te)))}" autocomplete="off" spellcheck="false" maxlength="72" required aria-describedby="t-p1-ayuda${S.e.tp1?' e-tp1':''}" ${S.e.tp1?'aria-invalid="true"':''}>
       <button type="button" class="btn sm sec" data-act="generarClave">Generar otra</button>
       <button type="button" class="btn sm sec" data-act="copiarClave">Copiar</button></div>
-     <span class="hint" id="t-p1-ayuda">Ya viene generada y cumple las normas (10 caracteres o más, letras y números, sin su usuario). Puedes cambiarla si quieres.</span>${err('tp1')}</div>
+     <span class="hint" id="t-p1-ayuda">${window.RespiraRestablecimiento.requisitosClave} Puedes usar la contraseña generada o escribir otra.</span>${err('tp1')}</div>
    </fieldset>
    <p class="panel-nota">Al darlo de alta, el trabajador recibe un correo con un enlace para cambiar esta contraseña (caduca en 48 horas). La asignación se hace en <a href="#panel-sensores">Sensores</a>.</p>
    <button type="submit" class="btn"${enviando?' disabled':''}>${enviando?'Registrando…':'Dar de alta'}</button>
@@ -2210,11 +2210,12 @@ function render(soloDatos=false){const r=route();
   const t=TRAB().find(x=>x.id===S.idClaveDemo);
   cerrarDemoClave=window.RespiraRestablecimiento.montar(document.getElementById('clave-demo'),{
    flujo:'alta',
+    correo:t?.e,
    demo:async(accion,{clave})=>{
     if(!t?.caduca||t.caduca<=Date.now())throw {codigo:404};
     if(accion==='validar')return;
-    if(clave===t.p||clave.toLowerCase().includes(t.e.split('@')[0])){
-     throw {codigo:400,campo:'clave',mensaje:'Elige una contraseña distinta que no incluya tu nombre de usuario.'};
+     if(clave===t.p){
+      throw {codigo:400,campo:'clave',mensaje:'Elige una contraseña distinta de la que te dieron.'};
     }
     t.p=clave;
     t.caduca=null;
@@ -2718,8 +2719,8 @@ const up=v=>(v||'').trim().toUpperCase();
   if(!m)er.te='Escribe el correo municipal.';else if(bytes(m)>120)er.te='El correo es demasiado largo.';else if(!vEmail(m))er.te='El correo no tiene un formato válido. Ejemplo: nombre@ayto.es';else if(STAFF.some(x=>x.e.toLowerCase()===m))er.te='Ya hay una cuenta con este correo.';
   if(!emp)er.temp='Escribe el número de empleado.';else if(!/^\d{6}$/.test(emp))er.temp='Son 6 cifras, por ejemplo 104233.';else if(TRAB().some(x=>x.emp===emp))er.temp='Este número de empleado ya tiene una cuenta.';
   if(!sv)er.ts='Elige el servicio.';
-  const p1=(S.f.tp1||'').trim();
-  if(!p1)er.tp1='Escribe una contraseña.';else if([...p1].length<10)er.tp1='Tiene que tener al menos 10 caracteres.';else if(bytes(p1)>72)er.tp1='La contraseña es demasiado larga.';else if(!/[a-z]/i.test(p1)||!/\d/.test(p1))er.tp1='Tiene que llevar letras y números.';else if(m&&p1.toLowerCase().includes(m.split('@')[0]))er.tp1='No puede contener su nombre de usuario.';
+  const p1=S.f.tp1||'',errorClave=window.RespiraRestablecimiento.errorClave(p1,m);
+  if(errorClave)er.tp1=errorClave;
   if(!ok()){S.f.tp1='';S.f.tp2='';render();return}
   if(SRV('trabajador',{nombre:n,email:m,num_empleado:emp,servicio:sv,clave:p1}))return;
   const num=Math.max(0,...TRAB().map(x=>+x.id.slice(2)))+1,cid='T-'+String(num).padStart(4,'0');

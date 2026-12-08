@@ -2,6 +2,10 @@
 (function (global) {
   'use strict';
 
+  const requisitosClave = 'Al menos 10 caracteres y máximo 72 bytes en UTF-8. Incluye una letra (A–Z o a–z) y un dígito (0–9). Evita la parte del correo anterior a @ y los caracteres nulos.';
+  const claveContieneUsuario = 'La contraseña no puede contener la parte de tu correo anterior a @.';
+  const minusculasAscii = texto => texto.replace(/[A-Z]/g, letra => letra.toLowerCase());
+
   const icono = trazo => `<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${trazo}</svg>`;
   // Trazos de escudo, confirmación y aviso de los iconos de Respira (app.js).
   const iconos = {
@@ -92,18 +96,28 @@
     };
   }
 
-  function erroresLocales(clave, confirmacion, alta) {
+  function errorClave(clave, correo = '') {
+    if (typeof clave !== 'string' || !clave) return 'Escribe una contraseña.';
+    if (new TextEncoder().encode(clave).length > 72) return 'La contraseña supera los 72 bytes en UTF-8.';
+    if (clave.includes('\0')) return 'La contraseña no puede contener caracteres nulos.';
+    if ([...clave].length < 10) return 'Usa al menos 10 caracteres.';
+    if (!/[A-Za-z]/.test(clave) || !/[0-9]/.test(clave)) return 'Incluye al menos una letra (A–Z o a–z) y un dígito (0–9).';
+    // Los enlaces reales no reciben el correo. PHP comprueba esa regla con la cuenta del enlace.
+    const usuario = minusculasAscii(correo.trim().split('@', 1)[0]);
+    if (usuario && minusculasAscii(clave).includes(usuario)) return claveContieneUsuario;
+    return null;
+  }
+
+  function erroresLocales(clave, confirmacion, correo) {
     const errores = {};
-    if (!clave) errores.clave = 'Escribe una contraseña.';
-    else if (new TextEncoder().encode(clave).length > 72 || clave.includes('\0')) errores.clave = 'La contraseña supera el tamaño admitido o contiene un carácter no válido.';
-    else if ([...clave].length < (alta ? 10 : 8)) errores.clave = `Usa al menos ${alta ? 10 : 8} caracteres.`;
-    else if (alta && (!/[a-z]/i.test(clave) || !/[0-9]/.test(clave))) errores.clave = 'Incluye letras y números.';
+    const mensaje = errorClave(clave, correo);
+    if (mensaje) errores.clave = mensaje;
     if (!confirmacion) errores.confirmacion = 'Confirma la nueva contraseña.';
     else if (clave !== confirmacion) errores.confirmacion = 'Las contraseñas no coinciden.';
     return errores;
   }
 
-  function montar(contenedor, { flujo, token, url, demo } = {}) {
+  function montar(contenedor, { flujo, token, url, correo, demo } = {}) {
     const alta = flujo === 'alta';
     let peticion = demo || (token ? endpoint(url, flujo, token) : null);
     const control = new AbortController();
@@ -133,9 +147,7 @@
       ? 'Elige una nueva contraseña para tu cuenta de trabajador municipal.'
       : 'Elige una nueva contraseña para recuperar el acceso a tu cuenta de Respira.';
     buscar('.clave-demo').hidden = !demo;
-    buscar('#clave-ayuda').textContent = alta
-      ? 'Usa al menos 10 caracteres, con letras y números, sin el nombre de usuario de tu correo.'
-      : 'Usa al menos 8 caracteres. Según tu cuenta, es posible que también necesites 10 o más caracteres, letras y números y evitar el nombre de usuario de tu correo.';
+    buscar('#clave-ayuda').textContent = requisitosClave;
 
     function mostrar(nuevo, mensaje = '') {
       estado = nuevo;
@@ -203,8 +215,10 @@
       for (const nombre of ['clave', 'confirmacion']) {
         const texto = respuesta[nombre];
         if (codigo === 400 && typeof texto === 'string') {
+          const mensajeCampo = nombre === 'clave' && texto === 'No puede contener tu nombre de usuario.'
+            ? claveContieneUsuario : texto;
           camposError[nombre] = textosSensibles.some(valor => texto.includes(valor))
-            ? 'Revisa los requisitos de este campo.' : texto;
+            ? 'Revisa los requisitos de este campo.' : mensajeCampo;
         }
       }
       if (Object.keys(camposError).length) {
@@ -240,7 +254,7 @@
       if (estado !== 'valido' || !peticion) return;
       const { value: clave } = campos.clave;
       const { value: confirmacion } = campos.confirmacion;
-      const locales = erroresLocales(clave, confirmacion, alta);
+      const locales = erroresLocales(clave, confirmacion, correo);
       errores(locales);
       if (Object.keys(locales).length) return;
       mostrar('guardando', 'Guardando la nueva contraseña…');
@@ -287,7 +301,7 @@
     };
   }
 
-  global.RespiraRestablecimiento = { montar };
+  global.RespiraRestablecimiento = { montar, errorClave, requisitosClave };
   if (document.currentScript?.hasAttribute('data-restablecer')) {
     let entrada = capturarFragmento();
     let cerrar;

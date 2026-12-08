@@ -89,6 +89,12 @@ prueba('HTTP POST sin token en ruta ni perfil; mantiene antigua Web y contratos 
         igual(405, httpIntegrado($base, '/enlaces/validar', [], 'GET')[0]);
         igual(400, httpIntegrado($base, '/enlaces/validar', ['token' => []])[0]);
         igual(400, httpIntegrado($base, '/enlaces/restablecer', ['token' => $t, 'clave' => 'Anterior2026!'])[0]);
+        igual(400, httpIntegrado($base, '/enlaces/restablecer', ['token' => $t, 'clave' => 1.234567890123e100])[0]);
+        igual(400, httpIntegrado($base, '/enlaces/' . $t, ['clave' => 1.234567890123e100])[0]);
+        foreach (['/enlaces/restablecer', '/enlaces/' . $t] as $ruta) {
+            [$codigo, $error] = httpIntegrado($base, $ruta, ['token' => $t, 'clave' => 'PERSONA1234']);
+            igual([400, 'clave'], [$codigo, $error['campo']]);
+        }
         igual([200, ['ok' => true]], httpIntegrado($base, '/enlaces/restablecer', ['token' => $t, 'clave' => 'NuevaSegura2027!']));
         igual(404, httpIntegrado($base, '/enlaces/' . $t, ['clave' => 'OtraSegura2028!'])[0]);
         $rec = insertarEnlaceIntegrado($bd, Restablecimiento::RECUPERACION, $ahora);

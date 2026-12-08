@@ -5,6 +5,6 @@
   "description": "Respira Web: mapa público y panel municipal (Nodia)",
   "scripts": {
     "start": "npx --yes serve -l 5500 .",
-    "test": "node tests/series.test.js"
+    "test": "node tests/series.test.js && node --test tests/contrasena.test.js"
   }
 }

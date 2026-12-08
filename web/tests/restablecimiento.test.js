@@ -188,6 +188,9 @@ async function navegador(base, dir, api, datos) {
       await ir(base + '/web/#clave/' + datos.alta);
       await esperar(abierto);
       await captura('alta-escritorio.png');
+      await poner('FraseLarga', 'FraseLarga');
+      await guardar();
+      await texto('Incluye al menos una letra (A–Z o a–z) y un dígito (0–9).');
       await poner(inicial, inicial);
       await guardar();
       await texto('Elige una contraseña distinta');
@@ -232,9 +235,19 @@ async function navegador(base, dir, api, datos) {
       await evaluar('localStorage.removeItem("respira-tema"); document.documentElement.dataset.tema = "claro"; true');
       await poner('FraseLarga', 'FraseLarga');
       await guardar();
+      await texto('Incluye al menos una letra (A–Z o a–z) y un dígito (0–9).');
+      const coincideCorreo = 'VECINA1234';
+      await poner(coincideCorreo, coincideCorreo);
+      await guardar();
+      await esperar(() => evaluar('document.querySelector("#error-clave").textContent.includes("anterior a @")'));
+      assert.equal(await evaluar('document.activeElement.id'), 'clave-nueva');
+      const nuevaConEspacios = ' FraseLarga42 ';
+      await poner(nuevaConEspacios, nuevaConEspacios);
+      await guardar();
       await texto('Tu contraseña se ha cambiado correctamente');
       assert.equal((await api('/yo', null, datos.sesionVecina)).status, 401);
-      assert.equal((await api('/sesiones', { email: 'vecina@example.test', clave: 'FraseLarga' })).status, 201);
+      assert.equal((await api('/sesiones', { email: 'vecina@example.test', clave: nuevaConEspacios })).status, 201);
+      assert.equal((await api('/sesiones', { email: 'vecina@example.test', clave: nuevaConEspacios.trim() })).status, 401);
       const peticiones = cdp.eventos.slice(eventosIniciales).filter(e => e.method === 'Network.requestWillBeSent'
         && e.params.request.url.includes('/api/index.php/')).map(e => e.params.request);
       const reset = peticiones.filter(r => /\/(enlaces|recuperaciones)\/(validar|restablecer)$/.test(r.url));
@@ -248,8 +261,11 @@ async function navegador(base, dir, api, datos) {
       }
       const altaGuardados = reset.filter(r => r.url.endsWith('/enlaces/restablecer') && JSON.parse(r.postData).clave === nueva);
       assert.equal(altaGuardados.length, 1);
-      const rec = reset.find(r => r.url.endsWith('/recuperaciones/restablecer'));
-      assert.equal(JSON.parse(rec.postData).confirmacion, 'FraseLarga');
+      const rec = reset.filter(r => r.url.endsWith('/recuperaciones/restablecer')).map(r => JSON.parse(r.postData));
+      assert.deepEqual(rec.map(r => [r.clave, r.confirmacion]), [
+        [coincideCorreo, coincideCorreo], [nuevaConEspacios, nuevaConEspacios],
+      ]);
+      assert.ok(rec.every(r => Object.keys(r).length === 3));
       assert.equal(await evaluar(`![localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(${JSON.stringify(datos.recuperacion)}))`), true);
       assert.ok(!cdp.eventos.some(e => e.method === 'Runtime.consoleAPICalled'
         && Object.values(datos).some(t => typeof t === 'string' && JSON.stringify(e.params.args).includes(t))));
@@ -294,20 +310,32 @@ async function navegador(base, dir, api, datos) {
       el.dispatchEvent(new Event('change',{bubbles:true}));
       return true;
     })()`);
-    async function altaDesdePanel(email, empleado) {
+    async function prepararAltaDesdePanel(email, empleado) {
       await esperar(() => evaluar('!!document.querySelector("#f-trab")'));
       for (const [id, valor] of Object.entries({
-        't-n': 'Prueba Interfaz', 't-e': email, 't-emp': empleado, 't-s': 'Movilidad', 't-p1': inicial,
+        't-n': 'Prueba Interfaz', 't-e': email, 't-emp': empleado, 't-s': 'Movilidad',
       })) await llenar(id, valor);
-      await evaluar('document.querySelector("#f-trab").requestSubmit(); true');
-      await texto('Se ha enviado un correo a');
     }
-    await prueba('navegador: el panel conectado conserva el alta real de trabajadores', async () => {
+    const enviarAlta = () => evaluar('document.querySelector("#f-trab").requestSubmit(); true');
+    await prueba('navegador: el panel valida la clave, conserva el generador y envía los espacios', async () => {
       await ir(base + '/web/#panel-trabajadores');
-      await altaDesdePanel('panel@example.test', '654321');
+      const email = 'panel@example.test';
+      await prepararAltaDesdePanel(email, '654321');
+      assert.match(await evaluar('document.querySelector("#t-p1-ayuda").textContent'), /10 caracteres y máximo 72 bytes/);
+      const generada = await evaluar('document.querySelector("[data-act=generarClave]").click(); document.querySelector("#t-p1").value');
+      assert.match(generada, /^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{12}$/);
+      assert.ok(!generada.toLowerCase().includes('panel'));
+      await llenar('t-p1', 'PANEL12345');
+      await enviarAlta();
+      await esperar(() => evaluar('document.querySelector("#e-tp1")?.textContent.includes("anterior a @")'));
+      const clave = ' abcd1234 ';
+      await llenar('t-p1', clave);
+      await enviarAlta();
+      await texto('Se ha enviado un correo a');
       const correo = await fs.readFile(path.join(dir, 'alta.txt'), 'utf8');
-      assert.ok(correo.includes('panel@example.test'));
-      assert.equal((await api('/sesiones', { email: 'panel@example.test', clave: inicial })).status, 201);
+      assert.ok(correo.includes(email));
+      assert.equal((await api('/sesiones', { email, clave })).status, 201);
+      assert.equal((await api('/sesiones', { email, clave: clave.trim() })).status, 401);
       assert.equal(await evaluar('!!document.querySelector("[data-act=demoClave]")'), false);
     });
     await prueba('navegador: vista previa demo reutiliza el formulario y mantiene resultado ficticio', async () => {
@@ -319,10 +347,16 @@ async function navegador(base, dir, api, datos) {
       await evaluar('document.querySelector("#l-mail").form.requestSubmit(); true');
       await esperar(() => evaluar('location.hash === "#panel"'));
       await evaluar('location.hash="#panel-trabajadores"; true');
-      await altaDesdePanel('demo@example.test', '654321');
+      await prepararAltaDesdePanel('demo@example.test', '654321');
+      await llenar('t-p1', inicial);
+      await enviarAlta();
+      await texto('Se ha enviado un correo a');
       await evaluar('document.querySelector("[data-act=demoClave]").click(); true');
       await esperar(abierto);
       await texto('Demostración local');
+      await poner('DEMOclave42', 'DEMOclave42');
+      await guardar();
+      await esperar(() => evaluar('document.querySelector("#error-clave").textContent.includes("anterior a @")'));
       await poner(nueva, nueva);
       await guardar();
       await texto('Contraseña de demostración cambiada');

@@ -258,7 +258,7 @@ try {
     }
     if ($metodo === 'POST' && $ruta === '/usuarios') {
         responder(201, $cuentas->registrar((string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
-            (string) ($c['clave'] ?? ''), !empty($c['acepta'])));
+            $c['clave'] ?? '', !empty($c['acepta'])));
     }
     // Enlace del correo de alta para que el trabajador cambie su contraseña
     if ($n === 2 && $r === 'enlaces' && in_array($p[1], ['validar', 'restablecer'], true)) {
@@ -385,7 +385,7 @@ try {
             if ($metodo === 'GET' && $n === 2) responder(200, $cuentas->trabajadores($yo));
             if ($metodo === 'POST' && $n === 2) {
                 $alta = $cuentas->altaTrabajador($yo, (string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
-                    (string) ($c['num_empleado'] ?? ''), (string) ($c['servicio'] ?? ''), (string) ($c['clave'] ?? ''),
+                    (string) ($c['num_empleado'] ?? ''), (string) ($c['servicio'] ?? ''), $c['clave'] ?? '',
                     isset($c['ayuntamiento']) ? (string) $c['ayuntamiento'] : null, $cfg['url_web']);
                 // Solo lo ve administración: el motivo exacto por el que no salió el correo
                 if (empty($alta['correo_enviado'])) $alta['correo_error'] = $GLOBALS['respira_correo_error'] ?? 'motivo desconocido';
