@@ -6,10 +6,10 @@
 //              y ruido (KY-037) y anuncia cada dato como iBeacon para
 //              que lo recoja la app.
 //
-//   Cableado (ver Configuracion.h y doc/arduino.md):
-//     SPEC ULPSM-O3  Vgas -> A3   Vref -> búfer -> A4 (ver doc/arduino.md)
+//   Cableado del Sprint 03 (ver Configuracion.h y doc/arduino.md):
+//     SPEC ULPSM-O3  desconectado
 //     DHT11          DATA -> 29 (pull-up 10k a 3V3)   VCC -> 3V3   GND
-//     KY-037         AO -> A2     + -> 3V3 (¡no 5 V!)   G -> GND
+//     KY-037         AO -> A4 (P0.28)  + -> 3V3  G -> GND  DO desconectado
 //
 //   Librerías (Arduino IDE > Gestor de librerías):
 //     «DHT sensor library» (Adafruit) + «Adafruit Unified Sensor»
@@ -26,6 +26,13 @@
 
 #undef min
 #undef max
+
+// Adafruit nRF52 compila con -Ofast. El nodo usa NaN para señalar fallos y
+// calibraciones ausentes, así que las comparaciones deben conservar semántica IEEE.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize ("no-fast-math")
+#endif
 
 #include "LED.h"
 #include "PuertoSerie.h"
@@ -152,7 +159,9 @@ void ejecutarCiclo( MedidorO3 & elOzono, MedidorTemperatura & laTemperatura, Med
     elPuerto.escribir( elRuido.getUltimoVmax(), 4 );
     elPuerto.escribir( " V RMS_A=" );
     elPuerto.escribir( elRuido.getUltimoRmsA(), 5 );
-    elPuerto.escribir( " V retrasos=" );
+    elPuerto.escribir( " V frecuencia=" );
+    elPuerto.escribir( elRuido.getFrecuenciaMuestreoHz(), 1 );
+    elPuerto.escribir( " Hz retrasos=" );
     elPuerto.escribir( elRuido.getMuestrasRetrasadas() );
     if ( !elRuido.muestreoValido() ) elPuerto.escribir( " (cadencia invalida)" );
     if ( elRuido.haySaturacion() ) elPuerto.escribir( " (saturacion)" );
@@ -186,3 +195,7 @@ void loop() {
   ejecutarCiclo( elOzono, laTemperatura, elRuido, Config::MODO_O3,
                  Config::MODO_TEMPERATURA, Config::MODO_RUIDO );
 }
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif

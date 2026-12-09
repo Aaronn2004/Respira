@@ -14,6 +14,7 @@
 
 #include <DHT.h>
 #include "Configuracion.h"
+#include "Conversiones.h"
 
 // MedidorTemperatura <>--- DHT
 // # Encapsula las lecturas del DHT11 y comunica si son válidas.
@@ -45,13 +46,13 @@ public:
   float medir( bool & ok ) {
     ultimaBruta = elDHT.readTemperature();
     float c = ultimaBruta + ajuste;
-    ok = esBrutaValida() && isfinite(c) && c >= Config::TEMP_MIN_C && c <= Config::TEMP_MAX_C;
+    ok = esBrutaValida() && Conversiones::esFinito(c) && c >= Config::TEMP_MIN_C && c <= Config::TEMP_MAX_C;
     return ok ? c : NAN;
   }
 
   // esBrutaValida() --> B
   bool esBrutaValida() const {
-    return isfinite(ultimaBruta) && ultimaBruta >= Config::TEMP_MIN_C && ultimaBruta <= Config::TEMP_MAX_C;
+    return Conversiones::esFinito(ultimaBruta) && ultimaBruta >= Config::TEMP_MIN_C && ultimaBruta <= Config::TEMP_MAX_C;
   }
   // getUltimaBruta() --> R
   float getUltimaBruta() const { return ultimaBruta; }

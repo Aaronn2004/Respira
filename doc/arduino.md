@@ -2,26 +2,33 @@
 
 Sketch: `arduino/NodoRespira/`. Placa: **SparkFun Pro nRF52840 Mini** (Adafruit nRF52 1.7.0, variante local SparkFun). Un único dispositivo: `RSP-4F7K`, conservando el contrato existente con Android y la API.
 
-## Estado de puesta en marcha (07/12/2026)
+## Montaje del Sprint 03 (09/12/2026)
 
-El código del nodo admite los tres sensores simultáneamente. El último firmware que se cargó físicamente antes de esta revisión fue el DHT11 individual, tras los ensayos del KY-037. El DHT11 ya entregó mediciones por USB, BLE, Android y API; la exactitud respecto de un termómetro sigue sin verificarse y al restaurar el firmware se observaron errores de lectura (revisar si DATA, VCC y GND estaban reconectados). El SPEC entrega tensiones, pero falta comprobar su circuito y calibrarlo. El KY-037 responde a palmadas, aunque no separó la voz del ruido del aula.
+El perfil predeterminado adquiere DHT11 y KY-037 en el mismo ciclo. Ambos comparten el divisor de 3V3 y masa en la fila exterior habilitada. El SPEC queda físicamente desconectado y desactivado; su perfil individual y el de tres sensores se conservan.
 
-La revisión integrada del 07/12 deja, por defecto, los tres sensores en **diagnóstico**. El modo se selecciona en `arduino/NodoRespira/Configuracion.h`, sin modificar los medidores. No se ha cargado este binario en la SparkFun durante la revisión de código.
+| Módulo | Pines |
+|---|---|
+| DHT11 | VCC a 3V3 compartido, GND a GND, DATA a P0.29. Pull-up de 4,7–10 kΩ a 3V3 si el módulo no lo incorpora. |
+| KY-037 | + a 3V3 compartido, G a GND, AO a P0.28 (A4), DO desconectado. |
+| SPEC ULPSM-O3 | Desconectar todas las señales y la alimentación. P0.28 se utiliza para AO en este montaje. |
+
+El binario del perfil 4 está en **diagnóstico**. Por USB entrega temperatura bruta, amplitud, extremos, RMS ponderado A, frecuencia efectiva y atrasos del ADC. El ajuste contra un termómetro habilita la publicación de temperatura. El KY-037 sigue en diagnóstico hasta contrastarlo con un sonómetro. El ensayo físico anterior del DHT11 y los ensayos individuales del KY-037 están registrados al final del documento. Los resultados del montaje doble están en la [validación del 09/12](sprint3/montaje_doble_20261209.md).
 
 ### Modos y perfiles
 
-Cada sensor tiene tres modos: `Desactivado` (no adquisición ni anuncio), `Diagnostico` (adquisición y salida USB, sin anuncios) y `Publicacion` (solo mediciones válidas y calibradas). `AJUSTE_O3`, `AJUSTE_TEMPERATURA` y `AJUSTE_RUIDO` son el visto bueno explícito tras validar la calibración. Aun en publicación, faltando parámetros válidos o si una lectura falla, no se anuncia ese dato. No hay sustitución por valores ficticios.
+Cada sensor tiene tres modos: `Desactivado` (no adquisición ni anuncio), `Diagnostico` (adquisición y salida USB, sin anuncios) y `Publicacion` (solo mediciones válidas y calibradas). `AJUSTE_O3` y `AJUSTE_RUIDO` son el visto bueno explícito tras validar la calibración. `RESPIRA_TEMP_OFFSET_C` habilita el modo `Publicacion` del DHT11 en los perfiles que lo incluyen. Los parámetros válidos y las lecturas dentro de rango siguen siendo obligatorios en publicación.
 
 | `RESPIRA_PERFIL` | Sensores activos por defecto | Pines de señal |
 |---|---|---|
 | 0 (integrado) | SPEC, DHT11 y KY-037 | 5, 28; 29; 4 |
 | 1 (temperatura) | DHT11 | 29 |
 | 2 (ozono) | SPEC | 5, 28 |
-| 3 (ruido provisional) | KY-037 | 28, con SPEC desconectado |
+| 3 (ruido) | KY-037 | 28, con SPEC desconectado |
+| 4 (predeterminado) | DHT11 y KY-037 | 29 y 28, con SPEC desconectado |
 
 El perfil 0 presupone el conector del pin 4 soldado y los tres sensores físicamente montados. Los pines se cambian mediante las cuatro constantes/macros `RESPIRA_PIN_O3_VGAS`, `RESPIRA_PIN_O3_VREF`, `RESPIRA_PIN_DHT11` y `RESPIRA_PIN_RUIDO_AO`, con números de Arduino (P0.N en esta variante). Se comprueba en compilación que las señales activas no se solapan, los analógicos usan ADC y no se usan pines reservados, particularmente P0.02. Esto no sustituye comprobar qué conectores están físicamente soldados.
 
-## Cableado previsto
+## Cableado del perfil 0 de tres sensores
 
 Desconectar USB y cualquier batería antes de modificar conexiones. Confirmar siempre los rótulos de los módulos, en particular el conector del SPEC y el orden de pines del DHT11.
 
@@ -46,8 +53,12 @@ Librerías: **DHT sensor library** de Adafruit (1.4.7) y **Adafruit Unified Sens
 FQBN de la variante instalada en el equipo: `adafruit:nrf52:sparkfunnrf52840mini`.
 
 ```bash
-# Perfil integrado (predeterminado)
+# Montaje del Sprint 03 (perfil 4 predeterminado)
 arduino-cli compile --fqbn adafruit:nrf52:sparkfunnrf52840mini arduino/NodoRespira
+
+# Perfil completo para el montaje futuro de tres sensores
+arduino-cli compile --fqbn adafruit:nrf52:sparkfunnrf52840mini \
+  --build-property 'compiler.cpp.extra_flags=-DRESPIRA_PERFIL=0' arduino/NodoRespira
 
 # Ejemplo de perfil individual del KY-037 en P0.28
 arduino-cli compile --fqbn adafruit:nrf52:sparkfunnrf52840mini \
@@ -55,7 +66,7 @@ arduino-cli compile --fqbn adafruit:nrf52:sparkfunnrf52840mini \
 
 # Ejemplo de pines alternativos; solo si se dispone de los conectores
 arduino-cli compile --fqbn adafruit:nrf52:sparkfunnrf52840mini \
-  --build-property 'compiler.cpp.extra_flags=-DRESPIRA_PIN_O3_VGAS=30 -DRESPIRA_PIN_O3_VREF=31 -DRESPIRA_PIN_DHT11=17 -DRESPIRA_PIN_RUIDO_AO=3' arduino/NodoRespira
+  --build-property 'compiler.cpp.extra_flags=-DRESPIRA_PERFIL=0 -DRESPIRA_PIN_O3_VGAS=30 -DRESPIRA_PIN_O3_VREF=31 -DRESPIRA_PIN_DHT11=17 -DRESPIRA_PIN_RUIDO_AO=3' arduino/NodoRespira
 ```
 
 Si se usa un UF2 generado para esta placa, entrar en bootloader con dos pulsaciones rápidas de RESET y copiar el UF2 a la unidad del bootloader; si ofrece CURRENT.UF2, guardar antes una copia. Es una actualización de la aplicación, no del bootloader. Confirmar que se trata de la SparkFun antes de copiarlo. Si el método falla, usar la subida serie DFU habitual de Arduino IDE.
@@ -77,13 +88,19 @@ Conversión: `M = sensibilidad (nA/ppm) × 499 kV/A × 10⁻⁶` en V/ppm; `C = 
 
 ### 2. Temperatura
 
-Seleccionar perfil 1 si solo está conectado el DHT11. Con `AJUSTE_TEMPERATURA = Diagnostico`, comparar `T bruta` con un termómetro de referencia a la sombra y con paso de aire. El ajuste es `TEMP_OFFSET_C = T_ref - T_bruta`, determinado con varias muestras estables; usar 0 solo si se ha comprobado. Volver a verificar la corrección en diagnóstico y elegir `Publicacion` si la comparación es satisfactoria.
+Seleccionar perfil 1 si solo está conectado el DHT11. En diagnóstico, comparar `T bruta` con un termómetro de referencia a la sombra y con paso de aire. El ajuste es `T_ref - T_bruta`, obtenido de varias muestras estables. Usar cero si la comparación lo justifica. Una vez comprobado el ajuste, compilar el perfil 4 con la variable `TEMP_OFFSET_VERIFICADO` asignada al valor observado en °C, con punto decimal.
+
+```bash
+arduino-cli compile --fqbn adafruit:nrf52:sparkfunnrf52840mini \
+  --build-property "compiler.cpp.extra_flags=-DRESPIRA_PERFIL=4 -DRESPIRA_TEMP_OFFSET_C=${TEMP_OFFSET_VERIFICADO:?falta el ajuste medido}" \
+  arduino/NodoRespira
+```
 
 El DHT11 y el servidor actual limitan el rango a 0–50 °C, más estricto que el intervalo −10 a 60 °C de SEN-02. La lectura bruta y la corregida deben ser finitas y quedar en 0–50 °C; el protocolo sigue soportando valores con signo. El ciclo respeta el intervalo mínimo de 2,5 s. Confirmar que una desconexión de DATA, con el nodo apagado antes de manipular, provoca error al arrancar y no un valor inventado.
 
 ### 3. Ruido
 
-Seleccionar perfil 3 si solo el KY-037 está conectado a P0.28, o perfil 0 cuando AO esté en P0.04 con el conector soldado. El firmware anterior se ensayó con Vpp. La revisión integrada mantiene `Vpp`, `VppMax`, `Vmin` y `Vmax` para comparar esas evidencias, pero la estimación acústica usa **RMS filtrado con ponderación A** a 20 kHz. Cada ciclo asienta el filtro durante 125 ms y adquiere ocho ventanas de 125 ms; calcula RMS ponderado y conserva Vpp de diagnóstico. La cadencia se comprueba con el contador de ciclos DWT de nRF52: se rechaza si se pierde un periodo o más del 1 % excede 10 µs de atraso. Si no se alcanza la cadencia, la señal en voltios sigue siendo diagnóstico y no hay dB(A) válidos. El filtro bilineal de seis secciones procede de los polos de la ponderación A (ANSI S1.42, tabla 1), normaliza a 1 kHz y es una aproximación de banda limitada: no acredita conformidad IEC 61672 ni elimina posibles alias o recortes del módulo. No es captura continua: entre ventanas de captación hay otros sensores y anuncios BLE.
+Seleccionar perfil 3 si solo el KY-037 está conectado a P0.28, perfil 4 para compartir placa con el DHT11, o perfil 0 cuando AO esté en P0.04 con el conector soldado. El firmware conserva `Vpp`, `VppMax`, `Vmin` y `Vmax` y calcula **RMS filtrado con ponderación A** a una consigna de 20 kHz. Cada ciclo asienta el filtro durante 125 ms y adquiere ocho ventanas de 125 ms. El campo `frecuencia` indica la tasa efectiva de captura calculada con DWT. Se rechaza el resultado acústico si se pierde un periodo o más del 1 % excede 10 µs de atraso. El filtro bilineal de seis secciones procede de los polos de la ponderación A (ANSI S1.42, tabla 1), normaliza a 1 kHz y aproxima una banda limitada, con posibles alias y recortes del módulo. La captura es intermitente entre ciclos de adquisición y anuncios.
 
 1. Verificar cadencia real por USB, observar saturación y comparar en silencio, con voz así como sonido continuo a varios niveles y frecuencias, manteniendo distancia, posición, potenciómetro, alimentación y cápsula.
 2. Con sonómetro de referencia A y la misma ventana de medida, tomar pares de `RMS_A` en voltios y nivel en dB(A). Configurar `RUIDO_RMS_A_REF` y `RUIDO_DB_REF` del punto de referencia, y `RUIDO_RMS_A_MIN` / `RUIDO_RMS_A_MAX` como intervalo comprobado. El cálculo es `L_A = L_ref + 20·log10(RMS_A/RMS_A_ref)`.
@@ -108,12 +125,15 @@ Cada magnitud válida habilitada en Publicacion se anuncia 2 s. Si las tres son 
 Pruebas automáticas reproducibles sin placa:
 
 ```bash
-g++ -std=c++17 -O2 -Wall -Wextra -Werror -I arduino/tests/mocks -I arduino/NodoRespira arduino/tests/NodoRespiraTest.cpp -o /tmp/respira-nodo-test
-/tmp/respira-nodo-test
+for perfil in 4 0; do
+  g++ -std=c++17 -Ofast -Wall -Wextra -Werror -DRESPIRA_PERFIL="$perfil" \
+    -I arduino/tests/mocks -I arduino/NodoRespira arduino/tests/NodoRespiraTest.cpp \
+    -o /tmp/respira-nodo-test && /tmp/respira-nodo-test || break
+done
 bash arduino/tests/probar-configuraciones.sh
 ```
 
-77 comprobaciones de conversiones, adquisición simulada, ajuste de temperatura, estabilidad de ozono, respuesta del filtro A con tonos sintéticos, cadencia, saturación y calibración, modos, intervalo y formato iBeacon. Además 13 comprobaciones de configuraciones: los cuatro perfiles, pines alternativos y rechazo de conflictos/pines reservados. No sustituyen la comprobación con el dispositivo físico.
+75 comprobaciones para el perfil 4 y 79 para el perfil 0. Incluyen conversiones, filtro A con tonos sintéticos, cadencia, saturación, rechazo de errores, modos y contrato iBeacon. Las 16 comprobaciones de configuración cubren los cinco perfiles, pines alternativos y rechazo de conflictos. Se incluye `-Ofast` porque es la opción del núcleo Adafruit; el sketch conserva el tratamiento de NaN e infinito para validar las lecturas.
 
 En los ensayos físicos se registran el perfil del firmware, las conexiones, las lecturas, los fallos y la fecha. La validación de la temperatura en Android y la API se detalla más abajo. El firmware anterior de Sprint 0, inspeccionado por USB el 06/12/2026, imprimía explícitamente `MEDIDA FICTICIA` y enviaba 0,333 ppm.
 

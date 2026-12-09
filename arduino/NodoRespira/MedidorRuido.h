@@ -17,6 +17,7 @@ class MedidorRuido {
 private:
   const float rmsRef, dbRef, rmsMin, rmsMax;
   float ultimoVpp = NAN, ultimoVppMax = NAN, ultimoVmin = NAN, ultimoVmax = NAN, ultimoRmsA = NAN;
+  float frecuenciaMuestreoHz = 0.0f;
   bool saturado = false, tiempoValido = false;
   unsigned long retrasadas = 0;
 
@@ -39,9 +40,8 @@ private:
 
   // # Espera el siguiente instante; las muestras retrasadas se contabilizan.
   // # effects: consulta el reloj de alta resolución, lee una muestra ADC, actualiza la planificación.
-  // proxima: N --> muestra() --> Z
-  int muestra( uint32_t & proxima ) {
-    uint32_t ahora;
+  // proxima: N, ahora: N --> muestra() --> Z
+  int muestra( uint32_t & proxima, uint32_t & ahora ) {
     do { ahora = relojMuestreo(); }
     while ( static_cast<int32_t>(ahora - proxima) < 0 );
     uint32_t atraso = ahora - proxima;
@@ -73,20 +73,21 @@ public:
     retrasadas = 0;
     FiltroPonderacionA filtro;
     iniciarReloj();
-    uint32_t proxima = relojMuestreo();
+    const uint32_t inicio = relojMuestreo();
+    uint32_t proxima = inicio, instante = inicio;
     float sumaRms = 0.0f, sumaVpp2 = 0.0f;
     int globalMin = Config::ADC_MAXIMO, globalMax = 0;
     ultimoVppMax = 0.0f;
 
     // Desechar el transitorio inicial del filtro al eliminar la continua de AO.
     for ( unsigned long k = 0; k < Config::RUIDO_MUESTRAS_VENTANA; ++k ) {
-      int cruda = muestra(proxima);
+      int cruda = muestra(proxima, instante);
       filtro.filtrar( Conversiones::voltios(cruda, Config::ADC_VOLTIOS_FONDO, Config::ADC_MAXIMO) );
     }
     for ( int i = 0; i < Config::RUIDO_VENTANAS; ++i ) {
       int minimo = Config::ADC_MAXIMO, maximo = 0;
       for ( unsigned long k = 0; k < Config::RUIDO_MUESTRAS_VENTANA; ++k ) {
-        int cruda = muestra(proxima);
+        int cruda = muestra(proxima, instante);
         if ( cruda < 0 || cruda > Config::ADC_MAXIMO ) saturado = true;
         if ( cruda < minimo ) minimo = cruda;
         if ( cruda > maximo ) maximo = cruda;
@@ -109,14 +110,15 @@ public:
 
     // Un retraso de un periodo pierde la cadencia. También se excluye la
     // captura si más del 1% de muestras excede el margen de jitter.
-    tiempoValido = tiempoValido &&
-      retrasadas <= Config::RUIDO_MUESTRAS_VENTANA * (Config::RUIDO_VENTANAS + 1) / 100;
-    bool calibrado = isfinite(rmsMin) && isfinite(rmsMax) && rmsMin > 0.0f &&
+    constexpr unsigned long muestras = Config::RUIDO_MUESTRAS_VENTANA * (Config::RUIDO_VENTANAS + 1);
+    frecuenciaMuestreoHz = (muestras - 1) * (1000000.0f * TICKS_US) / (instante - inicio);
+    tiempoValido = tiempoValido && retrasadas <= muestras / 100;
+    bool calibrado = Conversiones::esFinito(rmsMin) && Conversiones::esFinito(rmsMax) && rmsMin > 0.0f &&
       rmsMin < rmsMax && rmsRef >= rmsMin && rmsRef <= rmsMax &&
       dbRef >= Conversiones::RUIDO_DB_MIN && dbRef <= Conversiones::RUIDO_DB_MAX;
     float db = Conversiones::decibelios(ultimoRmsA, rmsRef, dbRef);
     ok = tiempoValido && !saturado && ultimoVpp > 0.0f && calibrado &&
-      ultimoRmsA >= rmsMin && ultimoRmsA <= rmsMax && isfinite(db);
+      ultimoRmsA >= rmsMin && ultimoRmsA <= rmsMax && Conversiones::esFinito(db);
     return ok ? db : NAN;
   }
 
@@ -125,6 +127,7 @@ public:
   float getUltimoVmin() const { return ultimoVmin; }
   float getUltimoVmax() const { return ultimoVmax; }
   float getUltimoRmsA() const { return ultimoRmsA; }
+  float getFrecuenciaMuestreoHz() const { return frecuenciaMuestreoHz; }
   bool haySaturacion() const { return saturado; }
   bool muestreoValido() const { return tiempoValido; }
   unsigned long getMuestrasRetrasadas() const { return retrasadas; }

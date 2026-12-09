@@ -15,6 +15,11 @@
 #include <cmath>
 #include "NodoRespira.ino"
 
+// Los observadores de estas pruebas también deben poder comprobar NaN con -Ofast.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize ("no-fast-math")
+#endif
+
 static int ok = 0, fallos = 0;
 // --------------------------------------------------------------
 // # effects: actualiza los contadores de pruebas y escribe el resultado.
@@ -69,14 +74,14 @@ int main() {
   comprobar( major( TIPO_TEMPERATURA, 200 ) == ( 12 << 8 ) + 200, "major = (tipo << 8) + contador" );
   comprobar( cerca( decibelios( 0.10f, 0.10f, 60.0f ), 60.0f, 0.01f ), "dB: en el punto de calibración da el valor de referencia" );
   comprobar( cerca( decibelios( 0.20f, 0.10f, 60.0f ), 66.02f, 0.05f ), "dB: el doble de RMS son +6 dB" );
-  comprobar( isnan( decibelios( 0.0f, 0.10f, 60.0f ) ), "dB: sin señal se descarta" );
-  comprobar( isnan( decibelios( 0.10f, 0.0f, 60.0f ) ), "dB: referencia sin calibrar se descarta" );
-  comprobar( isnan( decibelios( 0.10f, 0.10f, NAN ) ), "dB: referencia NaN se descarta" );
-  comprobar( isnan( decibelios( 0.001f, 0.10f, 60.0f ) ), "dB: fuera de rango no se fuerza al mínimo" );
+  comprobar( __builtin_isnan( decibelios( 0.0f, 0.10f, 60.0f ) ), "dB: sin señal se descarta" );
+  comprobar( __builtin_isnan( decibelios( 0.10f, 0.0f, 60.0f ) ), "dB: referencia sin calibrar se descarta" );
+  comprobar( __builtin_isnan( decibelios( 0.10f, 0.10f, NAN ) ), "dB: referencia NaN se descarta" );
+  comprobar( __builtin_isnan( decibelios( 0.001f, 0.10f, 60.0f ) ), "dB: fuera de rango no se fuerza al mínimo" );
   comprobar( cerca( voltiosPorPpm( -42.54f, 499.0f ), -0.02122746f, 1e-7f ), "sensibilidad del SPEC en V/ppm" );
   comprobar( ppmO3( 1.0f, 1.0f, 0.0f, -0.0212f ) == 0.0f, "O3: sin diferencia, 0 ppm" );
-  comprobar( isnan( ppmO3( 1.0f, 1.0f, 0.0f, 0.0f ) ), "O3: sensibilidad sin configurar" );
-  comprobar( isnan( ppmO3( 1.0f, 1.0f, NAN, -0.0212f ) ), "O3: cero sin configurar" );
+  comprobar( __builtin_isnan( ppmO3( 1.0f, 1.0f, 0.0f, 0.0f ) ), "O3: sensibilidad sin configurar" );
+  comprobar( __builtin_isnan( ppmO3( 1.0f, 1.0f, NAN, -0.0212f ) ), "O3: cero sin configurar" );
   comprobar( ppmO3( 1.1f, 1.0f, 0.0f, -0.0212f ) < 0.0f, "O3: la polaridad incorrecta no se oculta" );
 
   // ---- MedidorO3 con el ADC simulado ----
@@ -86,7 +91,7 @@ int main() {
     o3.iniciar();
     mock::analogico = []( int pin ) { return pin == Config::PIN_O3_VGAS ? adc( 1.490f - 0.02123f ) : adc( 1.500f ); };
     bool bien = false;
-    comprobar( isnan( o3.medir( bien ) ) && !bien, "O3: no publica durante estabilización" );
+    comprobar( __builtin_isnan( o3.medir( bien ) ) && !bien, "O3: no publica durante estabilización" );
     comprobar( cerca( o3.getUltimoVref(), 1.500f, 0.002f ), "O3: conserva Vref durante diagnóstico" );
     mock::reloj += Config::O3_ESTABILIZACION_MS;
     comprobar( cerca( o3.medir( bien ), 1.0f, 0.05f ) && bien, "O3: ~21 mV por debajo del cero son ~1 ppm" );
@@ -97,23 +102,23 @@ int main() {
     MedidorO3 sinCalibrar( 0.0f, NAN );
     sinCalibrar.iniciar();
     mock::reloj += Config::O3_ESTABILIZACION_MS;
-    comprobar( isnan( sinCalibrar.medir( bien ) ) && !bien, "O3: sin parámetros no publica tras estabilización" );
+    comprobar( __builtin_isnan( sinCalibrar.medir( bien ) ) && !bien, "O3: sin parámetros no publica tras estabilización" );
     mock::analogico = []( int ) { return 0; };
-    comprobar( isnan( o3.medir( bien ) ) && !bien, "O3: entrada a cero no es una medida válida" );
+    comprobar( __builtin_isnan( o3.medir( bien ) ) && !bien, "O3: entrada a cero no es una medida válida" );
     mock::analogico = []( int pin ) { return pin == Config::PIN_O3_VGAS ? adc( 1.7f ) : adc( 1.5f ); };
-    comprobar( isnan( o3.medir( bien ) ) && !bien, "O3: concentración negativa no se publica como cero" );
+    comprobar( __builtin_isnan( o3.medir( bien ) ) && !bien, "O3: concentración negativa no se publica como cero" );
     mock::analogico = []( int pin ) { return pin == Config::PIN_O3_VGAS ? adc( 0.5f ) : adc( 1.5f ); };
-    comprobar( isnan( o3.medir( bien ) ) && !bien, "O3: valor fuera del rango de API se descarta" );
+    comprobar( __builtin_isnan( o3.medir( bien ) ) && !bien, "O3: valor fuera del rango de API se descarta" );
     mock::analogico = [i=0](int pin) mutable {
       return pin == Config::PIN_O3_VGAS ? adc((i++ % 2) ? 1.42f : 1.48f) : adc(1.50f);
     };
-    comprobar( isnan(o3.medir(bien)) && !bien && o3.getUltimaExcursion() > 0.05f,
+    comprobar( __builtin_isnan(o3.medir(bien)) && !bien && o3.getUltimaExcursion() > 0.05f,
                "O3: una diferencia inestable excede el margen verificado" );
     MedidorO3 sinMargen(-42.54f, 0.0f);
     sinMargen.iniciar();
     mock::reloj += Config::O3_ESTABILIZACION_MS;
     mock::analogico = [](int pin) { return adc(pin == Config::PIN_O3_VGAS ? 1.49f : 1.5f); };
-    comprobar( isnan(sinMargen.medir(bien)) && !bien, "O3: requiere verificar el margen de estabilidad" );
+    comprobar( __builtin_isnan(sinMargen.medir(bien)) && !bien, "O3: requiere verificar el margen de estabilidad" );
   }
 
   // ---- MedidorTemperatura (DHT11) ----
@@ -143,12 +148,12 @@ int main() {
     mock::temperaturaDHT = 20.0f;
     comprobar(cerca(corregida.medir(bien), 21.2f, 0.01f) && bien, "DHT11: aplica offset verificado");
     comprobar(corregida.getUltimaBruta() == 20.0f, "DHT11: conserva el valor bruto");
-    comprobar(isnan(sinCalibrar.medir(bien)) && !bien && sinCalibrar.esBrutaValida(),
+    comprobar(__builtin_isnan(sinCalibrar.medir(bien)) && !bien && sinCalibrar.esBrutaValida(),
               "DHT11: sin calibrar solo muestra bruto");
     mock::temperaturaDHT = 49.0f;
-    comprobar(isnan(fuera.medir(bien)) && !bien, "DHT11: descarta corrección fuera de rango API");
+    comprobar(__builtin_isnan(fuera.medir(bien)) && !bien, "DHT11: descarta corrección fuera de rango API");
     mock::temperaturaDHT = -1.0f;
-    comprobar(isnan(corregida.medir(bien)) && !bien, "DHT11: offset no rescata lectura bruta inválida");
+    comprobar(__builtin_isnan(corregida.medir(bien)) && !bien, "DHT11: offset no rescata lectura bruta inválida");
   }
 
   // ---- Ponderación A: señal sintética (solo pruebas) ----
@@ -175,25 +180,27 @@ int main() {
     comprobar(cerca(r.getUltimoVmin(), 1.60f, 0.002f) && cerca(r.getUltimoVmax(),1.70f,0.002f),
               "ruido: informa extremos ADC");
     comprobar(bien && r.muestreoValido() && cerca(db,60.0f,0.3f), "ruido: RMS A en el punto de calibración");
+    comprobar(cerca(r.getFrecuenciaMuestreoHz(), 20000.0f, 1.0f), "ruido: informa la cadencia efectiva de la captura");
     mock::analogico = senoADC(1000.0f,0.10f);
     comprobar(cerca(r.medir(bien),66.02f,0.3f) && bien, "ruido: doble RMS A aumenta 6 dB");
     MedidorRuido sinCalibrar;
     mock::analogico = senoADC(1000.0f,0.05f);
-    comprobar(isnan(sinCalibrar.medir(bien)) && !bien, "ruido: sin referencias no publica dB(A)");
+    comprobar(__builtin_isnan(sinCalibrar.medir(bien)) && !bien, "ruido: sin referencias no publica dB(A)");
     comprobar(cerca(sinCalibrar.getUltimoVpp(),0.10f,0.002f), "ruido: diagnóstico conserva Vpp");
     MedidorRuido rango(0.0353553f,60.0f,0.03f,0.05f);
     mock::analogico = senoADC(1000.0f,0.10f);
-    comprobar(isnan(rango.medir(bien)) && !bien, "ruido: no extrapola por encima del intervalo validado");
+    comprobar(__builtin_isnan(rango.medir(bien)) && !bien, "ruido: no extrapola por encima del intervalo validado");
     mock::analogico = senoADC(1000.0f,0.8f,0.8f);
-    comprobar(isnan(r.medir(bien)) && !bien && r.haySaturacion(), "ruido: saturación inferior");
+    comprobar(__builtin_isnan(r.medir(bien)) && !bien && r.haySaturacion(), "ruido: saturación inferior");
     mock::analogico = senoADC(1000.0f,0.2f,3.2f);
-    comprobar(isnan(r.medir(bien)) && !bien && r.haySaturacion(), "ruido: saturación superior");
+    comprobar(__builtin_isnan(r.medir(bien)) && !bien && r.haySaturacion(), "ruido: saturación superior");
     mock::analogico = []( int ) { return adc(1.65f); };
-    comprobar(isnan(r.medir(bien)) && !bien, "ruido: señal plana se descarta");
+    comprobar(__builtin_isnan(r.medir(bien)) && !bien, "ruido: señal plana se descarta");
     mock::analogico = senoADC(1000.0f,0.05f);
     mock::tiempoLecturaADC = 80;
-    comprobar(isnan(r.medir(bien)) && !bien && !r.muestreoValido() && r.getMuestrasRetrasadas() > 0,
+    comprobar(__builtin_isnan(r.medir(bien)) && !bien && !r.muestreoValido() && r.getMuestrasRetrasadas() > 0,
               "ruido: si el hardware no alcanza la cadencia se bloquean dB(A)");
+    comprobar(r.getFrecuenciaMuestreoHz() < Config::RUIDO_MUESTREO_HZ, "ruido: la cadencia refleja el ADC lento");
     mock::tiempoLecturaADC = 0;
     mock::relojMicro = UINT32_MAX-1000;
     mock::analogico = senoADC(1000.0f,0.05f);
@@ -251,8 +258,8 @@ int main() {
     comprobar( historial.size() == 1 && ( historial[0].major & 0xFF ) == 3, "contador avanza tras lectura fallida" );
   }
 
-  // ---- Ciclo con los sensores calibrados, diagnóstico y datos inválidos ----
-  {
+  // ---- Ciclo del perfil integrado, con tres entradas ADC distintas ----
+  if (Config::PERFIL == Config::Perfil::Integrado) {
     using Config::ModoSensor;
     MedidorO3 o3( -42.54f, 0.0f, 0.05f );
     MedidorTemperatura t(0.0f);
@@ -297,13 +304,39 @@ int main() {
     comprobar( historial.empty(), "publicación: ciclo con las tres magnitudes inválidas no emite" );
   }
 
-  // Comprobación del perfil del repositorio: los tres sensores sin calibrar,
-  // sin generar publicidad de magnitudes que aún no se pueden validar.
+  // Comprobación de los modos de diagnóstico del montaje real.
   historial.clear();
-  mock::temperaturaDHT=23.0f;
-  mock::analogico=senoADC(1000.0f,0.05f);
+  mock::temperaturaDHT = 23.0f;
+  int lecturasADC = 0;
+  bool pinesRuido = true;
+  mock::analogico = [&](int pin) {
+    pinesRuido = pinesRuido && pin == Config::PIN_RUIDO_AO;
+    return adc(1.65f + 0.05f * seno(1000.0f, lecturasADC++));
+  };
   loop();
-  comprobar(historial.empty(), "perfil por defecto: ninguno de los sensores sin calibrar publica");
+  comprobar(historial.empty(), "configuración de diagnóstico: los sensores no calibrados no publican");
+  if (Config::PERFIL == Config::Perfil::TemperaturaRuido) {
+    constexpr int muestras = Config::RUIDO_MUESTRAS_VENTANA * (Config::RUIDO_VENTANAS + 1);
+    comprobar(pinesRuido && lecturasADC == muestras, "montaje Sprint 03: solo se lee el ADC del KY-037");
+    comprobar(Globales::laTemperatura.esBrutaValida() && Globales::laTemperatura.getUltimaBruta() == 23.0f &&
+              cerca(Globales::elRuido.getUltimoVpp(), 0.10f, 0.002f),
+              "montaje Sprint 03: el mismo ciclo adquiere DHT11 y KY-037");
+
+    MedidorTemperatura conAjusteDePrueba(0.5f);
+    MedidorRuido sinCalibrar;
+    conAjusteDePrueba.iniciar();
+    ejecutarCiclo(Globales::elOzono, conAjusteDePrueba, sinCalibrar, Config::MODO_O3,
+                  Config::ModoSensor::Publicacion, Config::MODO_RUIDO);
+    comprobar(historial.size() == 1 && historial[0].major >> 8 == TIPO_TEMPERATURA && historial[0].minor == 235,
+              "montaje Sprint 03: publica la temperatura calibrada mientras adquiere ruido");
+    mock::temperaturaDHT = NAN;
+    historial.clear();
+    lecturasADC = 0;
+    ejecutarCiclo(Globales::elOzono, conAjusteDePrueba, sinCalibrar, Config::MODO_O3,
+                  Config::ModoSensor::Publicacion, Config::MODO_RUIDO);
+    comprobar(historial.empty() && lecturasADC == muestras,
+              "montaje Sprint 03: un fallo DHT11 se descarta y el KY-037 sigue adquiriendo");
+  }
   printf( "\n%d de %d tests correctos\n", ok, ok + fallos );
   return fallos ? 1 : 0;
 }

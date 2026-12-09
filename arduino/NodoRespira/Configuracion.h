@@ -15,9 +15,10 @@
 #include <Arduino.h>
 
 // Perfil y pines pueden cambiarse aquí o con -DRESPIRA_PERFIL / -DRESPIRA_PIN_...
-// 0 = montaje completo; 1 = solo DHT11; 2 = solo SPEC; 3 = solo KY-037 provisional.
+// 0 = montaje completo; 1 = solo DHT11; 2 = solo SPEC; 3 = solo KY-037;
+// 4 = montaje del Sprint 03: DHT11 y KY-037 con el SPEC desconectado.
 #ifndef RESPIRA_PERFIL
-#define RESPIRA_PERFIL 0
+#define RESPIRA_PERFIL 4
 #endif
 #ifndef RESPIRA_PIN_O3_VGAS
 #define RESPIRA_PIN_O3_VGAS 5
@@ -29,7 +30,7 @@
 #define RESPIRA_PIN_DHT11 29
 #endif
 #ifndef RESPIRA_PIN_RUIDO_AO
-#define RESPIRA_PIN_RUIDO_AO (RESPIRA_PERFIL == 3 ? 28 : 4)
+#define RESPIRA_PIN_RUIDO_AO ((RESPIRA_PERFIL == 3 || RESPIRA_PERFIL == 4) ? 28 : 4)
 #endif
 
 namespace Config {
@@ -37,21 +38,27 @@ namespace Config {
   // comprobar físicamente el montaje y completar la calibración.
   // Los parámetros ausentes siguen bloqueando el envío incluso si se elige Publicacion.
   enum class ModoSensor { Desactivado, Diagnostico, Publicacion };
-  enum class Perfil { Integrado, Temperatura, Ozono, Ruido };
-  static_assert( RESPIRA_PERFIL >= 0 && RESPIRA_PERFIL <= 3, "Perfil Respira desconocido" );
+  enum class Perfil { Integrado, Temperatura, Ozono, Ruido, TemperaturaRuido };
+  static_assert( RESPIRA_PERFIL >= 0 && RESPIRA_PERFIL <= 4, "Perfil Respira desconocido" );
   constexpr Perfil PERFIL = static_cast<Perfil>( RESPIRA_PERFIL );
 
-  // Estado del equipo a 07/12/2026: no hay referencias metrológicas todavía.
-  // DHT11 ya viajó físicamente a Android/API; los analógicos siguen en diagnóstico.
+  // El DHT11 ya viajó físicamente a Android/API con el perfil individual.
+  // Una compilación con RESPIRA_TEMP_OFFSET_C declara el ajuste ya verificado.
   constexpr ModoSensor AJUSTE_O3 = ModoSensor::Diagnostico;
+#ifdef RESPIRA_TEMP_OFFSET_C
+  constexpr ModoSensor AJUSTE_TEMPERATURA = ModoSensor::Publicacion;
+#else
   constexpr ModoSensor AJUSTE_TEMPERATURA = ModoSensor::Diagnostico;
+#endif
   constexpr ModoSensor AJUSTE_RUIDO = ModoSensor::Diagnostico;
 
   constexpr ModoSensor MODO_O3 = PERFIL == Perfil::Integrado || PERFIL == Perfil::Ozono
     ? AJUSTE_O3 : ModoSensor::Desactivado;
-  constexpr ModoSensor MODO_TEMPERATURA = PERFIL == Perfil::Integrado || PERFIL == Perfil::Temperatura
+  constexpr ModoSensor MODO_TEMPERATURA = PERFIL == Perfil::Integrado || PERFIL == Perfil::Temperatura ||
+    PERFIL == Perfil::TemperaturaRuido
     ? AJUSTE_TEMPERATURA : ModoSensor::Desactivado;
-  constexpr ModoSensor MODO_RUIDO = PERFIL == Perfil::Integrado || PERFIL == Perfil::Ruido
+  constexpr ModoSensor MODO_RUIDO = PERFIL == Perfil::Integrado || PERFIL == Perfil::Ruido ||
+    PERFIL == Perfil::TemperaturaRuido
     ? AJUSTE_RUIDO : ModoSensor::Desactivado;
 
   constexpr bool activo( ModoSensor modo ) { return modo != ModoSensor::Desactivado; }
@@ -72,7 +79,7 @@ namespace Config {
   // SPEC: Vgas -> 5 (A3), Vref con seguidor de tensión -> 28 (A4).
   // DHT11: DATA -> 29; pull-up de 4,7..10 kΩ a 3V3 si el módulo no lo lleva.
   // KY-037: AO -> 4 (A2), + -> 3V3, G -> GND; nunca 5 V en GPIO.
-  // El perfil Ruido usa 28 provisionalmente con SPEC desactivado y desconectado.
+  // Los perfiles Ruido y TemperaturaRuido usan 28 con SPEC desactivado y desconectado.
   constexpr int PIN_O3_VGAS = RESPIRA_PIN_O3_VGAS;
   constexpr int PIN_O3_VREF = RESPIRA_PIN_O3_VREF;
   constexpr int PIN_DHT11 = RESPIRA_PIN_DHT11;
@@ -124,7 +131,11 @@ namespace Config {
   // ---- Temperatura (DHT11) ----
   // T corregida = T bruta + (T referencia - T bruta).
   // El contrato de API efectivo y el DHT11 limitan a 0..50 °C, más estricto que SEN-02.
-  const float TEMP_OFFSET_C = NAN; // medir con termómetro; 0 solo si se verifica
+#ifdef RESPIRA_TEMP_OFFSET_C
+  const float TEMP_OFFSET_C = RESPIRA_TEMP_OFFSET_C;
+#else
+  const float TEMP_OFFSET_C = NAN;
+#endif
   const float TEMP_MIN_C = 0.0f;
   const float TEMP_MAX_C = 50.0f;
 

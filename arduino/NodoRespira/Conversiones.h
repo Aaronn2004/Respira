@@ -17,6 +17,10 @@
 
 namespace Conversiones {
 
+  // Aplica las opciones de punto flotante del sketch al propio chequeo.
+  // std::isfinite puede haberse definido antes del pragma del sketch.
+  inline bool esFinito( float valor ) { return __builtin_isfinite(valor); }
+
   // Tipos de medida (byte alto del major del iBeacon). Los mismos que
   // en el Sprint 0, la app y el servidor.
   const uint8_t TIPO_O3 = 11;
@@ -46,8 +50,8 @@ namespace Conversiones {
   // vGas: R, vRef: R, offsetCero: R, m: R --> ppmO3() --> R
   // --------------------------------------------------------------
   inline float ppmO3( float vGas, float vRef, float offsetCero, float m ) {
-    if ( !isfinite( vGas ) || !isfinite( vRef ) || !isfinite( offsetCero )
-         || !isfinite( m ) || m >= 0.0f ) return NAN;
+    if ( !esFinito( vGas ) || !esFinito( vRef ) || !esFinito( offsetCero )
+         || !esFinito( m ) || m >= 0.0f ) return NAN;
     return ( vGas - ( vRef + offsetCero ) ) / m;
   }
 
@@ -56,7 +60,7 @@ namespace Conversiones {
   // rms: R, rmsRef: R, dbRef: R --> decibelios() --> R
   // --------------------------------------------------------------
   inline float decibelios( float rms, float rmsRef, float dbRef ) {
-    if ( !isfinite( rms ) || !isfinite( rmsRef ) || !isfinite( dbRef )
+    if ( !esFinito( rms ) || !esFinito( rmsRef ) || !esFinito( dbRef )
          || rms <= 0.0f || rmsRef <= 0.0f ) return NAN;
     float db = dbRef + 20.0f * log10f( rms / rmsRef );
     return db >= RUIDO_DB_MIN && db <= RUIDO_DB_MAX ? db : NAN;

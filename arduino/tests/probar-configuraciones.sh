@@ -6,6 +6,17 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/config.cpp" <<'CPP'
 #include "Configuracion.h"
+#ifdef COMPROBAR_MONTAJE_SPRINT03
+static_assert(Config::PERFIL == Config::Perfil::TemperaturaRuido, "montaje Sprint 03");
+static_assert(Config::MODO_O3 == Config::ModoSensor::Desactivado, "SPEC desconectado");
+static_assert(Config::MODO_RUIDO == Config::ModoSensor::Diagnostico, "KY-037 en diagnóstico");
+static_assert(Config::PIN_RUIDO_AO == 28 && Config::PIN_DHT11 == 29, "pines del montaje Sprint 03");
+#ifdef RESPIRA_TEMP_OFFSET_C
+static_assert(Config::MODO_TEMPERATURA == Config::ModoSensor::Publicacion, "DHT11 con ajuste verificado");
+#else
+static_assert(Config::MODO_TEMPERATURA == Config::ModoSensor::Diagnostico, "DHT11 en diagnóstico");
+#endif
+#endif
 int main() { return 0; }
 CPP
 ok=0
@@ -30,13 +41,16 @@ valido -DRESPIRA_PERFIL=0
 valido -DRESPIRA_PERFIL=1
 valido -DRESPIRA_PERFIL=2
 valido -DRESPIRA_PERFIL=3
+valido -DCOMPROBAR_MONTAJE_SPRINT03
+valido -DCOMPROBAR_MONTAJE_SPRINT03 -DRESPIRA_PERFIL=4 -DRESPIRA_TEMP_OFFSET_C=0.5f
 valido -DRESPIRA_PIN_O3_VGAS=30 -DRESPIRA_PIN_O3_VREF=31 -DRESPIRA_PIN_DHT11=17 -DRESPIRA_PIN_RUIDO_AO=3
 invalido -DRESPIRA_PERFIL=9
-invalido -DRESPIRA_PIN_O3_VREF=5
-invalido -DRESPIRA_PIN_RUIDO_AO=28
-invalido -DRESPIRA_PIN_DHT11=4
+invalido -DRESPIRA_PERFIL=0 -DRESPIRA_PIN_O3_VREF=5
+invalido -DRESPIRA_PERFIL=0 -DRESPIRA_PIN_RUIDO_AO=28
+invalido -DRESPIRA_PERFIL=0 -DRESPIRA_PIN_DHT11=4
+invalido -DRESPIRA_PIN_DHT11=28
 invalido -DRESPIRA_PIN_DHT11=2
 invalido -DRESPIRA_PIN_DHT11=7
 invalido -DRESPIRA_PIN_RUIDO_AO=15
-invalido -DRESPIRA_PIN_O3_VGAS=2
+invalido -DRESPIRA_PERFIL=2 -DRESPIRA_PIN_O3_VGAS=2
 printf '%s configuraciones comprobadas\n' "$ok"

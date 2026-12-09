@@ -73,8 +73,8 @@ public:
       estabilizado = true;
     }
     float ppm = Conversiones::ppmO3( ultimoVgas, ultimoVref, offsetCero, m );
-    ok = adcValido && referenciaValida && estabilizado && isfinite(excursionMax) &&
-         excursionMax > 0.0f && ultimaExcursion <= excursionMax && isfinite( ppm )
+    ok = adcValido && referenciaValida && estabilizado && Conversiones::esFinito(excursionMax) &&
+         excursionMax > 0.0f && ultimaExcursion <= excursionMax && Conversiones::esFinito( ppm )
          && ppm >= 0.0f && ppm <= Config::O3_MAX_PPM;
     return ok ? ppm : NAN;
   }

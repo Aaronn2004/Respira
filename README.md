@@ -93,7 +93,7 @@ Resumen: BD `respira` → importar `servidor/bd/esquema.sql` (o `actualizar_desd
 
 | Parte | Cómo | Tests |
 |---|---|---|
-| Arduino | `g++ -std=c++17 -I arduino/tests/mocks -I arduino/NodoRespira arduino/tests/NodoRespiraTest.cpp -o /tmp/respira-nodo-test && /tmp/respira-nodo-test` | 77 + 13 comprobaciones de configuración |
+| Arduino | Ver ambos perfiles de prueba en [Arduino](doc/arduino.md#pruebas-y-evidencias) | 75 del montaje del sprint, 79 del integrado y 16 configuraciones |
 | Lógica PHP | `LogicaTest`, `CuentasTest`, `PuntosTest`, `ComunidadFlotaTest` (`php servidor/tests/…`) | 15 + 12 + 11 + 13 |
 | API REST | `php servidor/tests/ApiTest.php` | 23 |
 | Simulación, huecos, alertas y picos | `php servidor/tests/SimuladorTest.php` | 5 |
