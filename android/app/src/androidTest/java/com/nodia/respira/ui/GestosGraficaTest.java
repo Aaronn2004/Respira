@@ -87,18 +87,26 @@ public class GestosGraficaTest {
     }
 
     private void pinza(GraficaView g, boolean ampliar) {
-        float inicial = ampliar ? 80 : 240;
+        // Deja recorrido por encima del umbral nativo de escala de los móviles.
+        float inicial = ampliar ? 80 : 280;
         evento(g, MotionEvent.ACTION_DOWN, 186 - inicial / 2, 90);
         evento(g, MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
                 186 - inicial / 2, 90, 186 + inicial / 2, 90);
-        for (int i = 1; i <= 8; i++) {
+        for (int i = 1; i <= 10; i++) {
             float span = inicial + (ampliar ? 20 : -20) * i;
             evento(g, MotionEvent.ACTION_MOVE, 186 - span / 2, 90, 186 + span / 2, 90);
         }
-        float fin = ampliar ? 240 : 80;
+        float fin = ampliar ? 280 : 80;
         evento(g, MotionEvent.ACTION_POINTER_UP | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
                 186 - fin / 2, 90, 186 + fin / 2, 90);
         evento(g, MotionEvent.ACTION_UP, 186 - fin / 2, 90);
+    }
+
+    private float yDeLaMedia() {
+        Serie plana = serie(false, Magnitud.O3);
+        double[] limites = GraficaHistorica.limites(plana, Magnitud.O3);
+        double fraccion = (plana.valores[0] - limites[0]) / (limites[1] - limites[0]);
+        return (float) (192 - fraccion * (192 - 10));
     }
 
     @Test public void detectorAmpliaReduceYConservaFocoSinAbrirConsulta() {
@@ -141,8 +149,8 @@ public class GestosGraficaTest {
             assertTrue(g.ventanaTemporal().visibleDesde() > izquierda);
             assertEquals(0, consultas.get());
             pintar(g);
-            evento(g, MotionEvent.ACTION_DOWN, 170, 90);
-            evento(g, MotionEvent.ACTION_UP, 170, 90);
+            evento(g, MotionEvent.ACTION_DOWN, 170, yDeLaMedia());
+            evento(g, MotionEvent.ACTION_UP, 170, yDeLaMedia());
             assertEquals(1, consultas.get());
         });
     }
@@ -164,8 +172,8 @@ public class GestosGraficaTest {
             evento(g, MotionEvent.ACTION_CANCEL, 100, 90);
             evento(g, MotionEvent.ACTION_UP, 100, 90);
             assertEquals(0, consultas.get());
-            evento(g, MotionEvent.ACTION_DOWN, 100, 90);
-            evento(g, MotionEvent.ACTION_UP, 100, 90);
+            evento(g, MotionEvent.ACTION_DOWN, 100, yDeLaMedia());
+            evento(g, MotionEvent.ACTION_UP, 100, yDeLaMedia());
             assertEquals(1, consultas.get());
         });
     }
@@ -222,10 +230,10 @@ public class GestosGraficaTest {
             AtomicInteger consultas = new AtomicInteger();
             g.alConsultar(datos -> consultas.incrementAndGet());
             // El gesto completo libera la reserva; sucesivas pinzas no superan seis intervalos.
-            for (int i = 0; i < 6; i++) pinza(g, true);
+            for (int i = 0; i < 12; i++) pinza(g, true);
             assertEquals(8, g.ventanaTemporal().aumento(), 0.001);
             assertFalse(padre.reservado);
-            for (int i = 0; i < 6; i++) pinza(g, false);
+            for (int i = 0; i < 12; i++) pinza(g, false);
             assertTrue(g.ventanaTemporal().esCompleta());
             evento(g, MotionEvent.ACTION_DOWN, 150, 90);
             assertTrue(padre.reservado);
