@@ -108,28 +108,25 @@ class Cuentas extends Base {
     }
 
     // --------------------------------------------------------------
-    // # personal del ayuntamiento: 10, con letras y números, sin su usuario
-    // # vecinos: al menos 8 caracteres; personal municipal: al menos 10 con letras y números.
-    // + rol: Text, clave: Text, email: Text
+    // # Política común para establecer una contraseña nueva.
+    // + clave: Valor, email: Text
     //     -->
     //         errorClave() --x
     //     <--
     //     Text | Ausente
     // --------------------------------------------------------------
-    public static function errorClave(string $rol, string $clave, string $email): ?string {
-        if ($clave === '') {
+    public static function errorClave(mixed $clave, string $email): ?string {
+        if (!is_string($clave) || $clave === '') {
             return 'Escribe una contraseña.';
         }
         if (strlen($clave) > 72 || strpos($clave, chr(0)) !== false) {
             return 'La contraseña supera el tamaño admitido o contiene un carácter no válido.';
         }
-        if ($rol === 'vecino') {
-            return mb_strlen($clave) < 8 ? 'La contraseña debe tener al menos 8 caracteres.' : null;
+        $longitud = mb_strlen($clave, 'UTF-8');
+        if ($longitud < 10) {
+            return 'Tiene que tener al menos 10 caracteres (has escrito ' . $longitud . ').';
         }
-        if (mb_strlen($clave) < 10) {
-            return 'Tiene que tener al menos 10 caracteres (has escrito ' . mb_strlen($clave) . ').';
-        }
-        if (!preg_match('/[a-z]/i', $clave) || !preg_match('/\d/', $clave)) {
+        if (!preg_match('/[A-Za-z]/', $clave) || !preg_match('/[0-9]/', $clave)) {
             return 'Tiene que llevar letras y números.';
         }
         $usuario = strtolower(explode('@', $email)[0]);
@@ -172,13 +169,13 @@ class Cuentas extends Base {
     // # Registro desde la app (vecinos). Deja la sesión abierta.
     // # Lanza ErroresDeCamposException {nombre|email|clave|acepta: mensaje}
     // # effects: consulta y modifica la base de datos; consulta el reloj inyectado.
-    // + nombre: Text, email: Text, clave: Text, acepta: B
+    // + nombre: Text, email: Text, clave: Valor, acepta: B
     //     -->
     //         registrar() -->
     //     <--
     //     Registro | Error
     // --------------------------------------------------------------
-    public function registrar(string $nombre, string $email, string $clave, bool $acepta): array {
+    public function registrar(string $nombre, string $email, mixed $clave, bool $acepta): array {
         $n = trim($nombre);
         $m = strtolower(trim($email));
         $e = [];
@@ -198,7 +195,7 @@ class Cuentas extends Base {
         } elseif ($this->fila("SELECT id FROM {$this->p}usuario WHERE email = ?", [$m])) {
             $e['email'] = 'Ya hay una cuenta con este correo. Inicia sesión.';
         }
-        $ec = self::errorClave('vecino', $clave, $m);
+        $ec = self::errorClave($clave, $m);
         if ($ec) {
             $e['clave'] = $clave === '' ? 'Elige una contraseña.' : $ec;
         }
@@ -603,14 +600,14 @@ class Cuentas extends Base {
     // --------------------------------------------------------------
     // # Alta de un trabajador activo; el cambio de contraseña inicial es voluntario.
     // # effects: consulta y modifica la base de datos; consulta el reloj inyectado.
-    // + quien: Registro | Ausente, nombre: Text, email: Text, numEmpleado: Text, servicio: Text, clave: Text, ayuntamiento: Text | Ausente
+    // + quien: Registro | Ausente, nombre: Text, email: Text, numEmpleado: Text, servicio: Text, clave: Valor, ayuntamiento: Text | Ausente
     //     -->
     //         altaTrabajador() -->
     //     <--
     //     Registro | Error
     // --------------------------------------------------------------
     public function altaTrabajador(?array $quien, string $nombre, string $email, string $numEmpleado, string $servicio,
-                                   string $clave, ?string $ayuntamiento = null, ?string $urlWeb = null): array {
+                                   mixed $clave, ?string $ayuntamiento = null, ?string $urlWeb = null): array {
         self::exigirRol($quien, ['admin']);
         $n = preg_replace('/\s+/', ' ', trim($nombre));
         $m = strtolower(trim($email));
@@ -642,7 +639,7 @@ class Cuentas extends Base {
         if (!in_array($servicio, self::SERVICIOS, true)) {
             $e['servicio'] = 'Elige el servicio.';
         }
-        $ec = self::errorClave('trabajador', $clave, $m);
+        $ec = self::errorClave($clave, $m);
         if ($ec) {
             $e['clave'] = $ec;
         }

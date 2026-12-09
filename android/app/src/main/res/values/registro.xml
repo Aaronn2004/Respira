@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="registro_clave_requisitos">Al menos 10 caracteres y máximo 72 bytes en UTF-8. Incluye una letra (A–Z o a–z) y un dígito (0–9). Evita la parte del correo anterior a @ y los caracteres nulos.</string>
+    <string name="registro_clave_vacia">Escribe una contraseña.</string>
+    <string name="registro_clave_corta">Usa al menos 10 caracteres.</string>
+    <string name="registro_clave_larga">La contraseña supera los 72 bytes en UTF-8.</string>
+    <string name="registro_clave_nul">La contraseña no puede contener caracteres nulos.</string>
+    <string name="registro_clave_letra_y_digito">Incluye al menos una letra (A–Z o a–z) y un dígito (0–9).</string>
+    <string name="registro_clave_contiene_usuario">La contraseña no puede contener la parte de tu correo anterior a @.</string>
+</resources>

@@ -7,7 +7,7 @@ require_once __DIR__ . '/proceso_prueba.php';
 $dir = directorioRecuperacionPrueba();
 $dsn = 'sqlite:' . $dir . '/datos.sqlite';
 $bd = crearBDPrueba($dsn);
-crearUsuario($bd, 'U-10001', 'vecino', 'persona@example.test', 'Anterior2026!');
+crearUsuario($bd, 'U-10001', 'vecino', 'persona@example.test', '12345678');
 $cfg = ['RESPIRA_RECUPERACION_MODO' => 'prueba', 'RESPIRA_RECUPERACION_PRUEBA_DIR' => $dir,
     'RESPIRA_RECUPERACION_URL' => 'http://127.0.0.1:5500/restablecer.html'];
 [$proceso, $base] = iniciarServidorPrueba($dsn, $cfg);
@@ -41,18 +41,29 @@ try {
         $correo = json_decode(file_get_contents(glob($dir . '/mensaje-*.json')[0]), true);
         preg_match('/#token=([a-f0-9]{64})/', $correo['texto'], $m);
         $token = $m[1];
-        [, $login] = peticionRecuperacion('/sesiones', ['email' => 'persona@example.test', 'clave' => 'Anterior2026!']);
+        $accesoAnterior = ['email' => 'persona@example.test', 'clave' => '12345678'];
+        [$estado, $login] = peticionRecuperacion('/sesiones', $accesoAnterior);
+        igual(201, $estado, 'la clave de una cuenta existente sigue funcionando');
         igual([200, ['valido' => true]], peticionRecuperacion('/recuperaciones/validar', ['token' => $token]));
         igual([200, ['valido' => true]], peticionRecuperacion('/recuperaciones/validar', ['token' => $token]));
         [$estado, $error] = peticionRecuperacion('/recuperaciones/restablecer', ['token' => $token, 'clave' => 'corta', 'confirmacion' => 'otra']);
         igual(400, $estado);
         cierto(isset($error['errores']['clave'], $error['errores']['confirmacion']));
+        foreach (['abcdefghij', 'PERSONA1234'] as $clave) {
+            [$estado, $error] = peticionRecuperacion('/recuperaciones/restablecer',
+                ['token' => $token, 'clave' => $clave, 'confirmacion' => $clave]);
+            igual(400, $estado);
+            cierto(isset($error['errores']['clave']));
+        }
+        igual(400, peticionRecuperacion('/recuperaciones/restablecer', ['token' => $token,
+            'clave' => 1.234567890123e100, 'confirmacion' => '1.234567890123E+100'])[0]);
+        igual(201, peticionRecuperacion('/sesiones', $accesoAnterior)[0], 'los intentos rechazados conservan la clave');
         $datos = ['token' => $token, 'clave' => 'NuevaSegura2027!', 'confirmacion' => 'NuevaSegura2027!'];
         igual([200, ['ok' => true]], peticionRecuperacion('/recuperaciones/restablecer', $datos));
         igual(400, peticionRecuperacion('/recuperaciones/restablecer', $datos)[0]);
         igual(400, peticionRecuperacion('/recuperaciones/validar', ['token' => $token])[0]);
         igual(401, peticionRecuperacion('/yo', [], ['X-Respira-Token: ' . $login['token']], 'GET')[0]);
-        igual(401, peticionRecuperacion('/sesiones', ['email' => 'persona@example.test', 'clave' => 'Anterior2026!'])[0]);
+        igual(401, peticionRecuperacion('/sesiones', $accesoAnterior)[0]);
         igual(201, peticionRecuperacion('/sesiones', ['email' => 'persona@example.test', 'clave' => 'NuevaSegura2027!'])[0]);
         // Caracterización de un riesgo EXISTENTE, no comportamiento nuevo de recuperación:
         // /mediciones admite anónimos incluso si se presenta una sesión revocada.

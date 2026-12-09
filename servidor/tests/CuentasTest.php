@@ -37,14 +37,34 @@ function nuevas(): array {
 
 echo "CuentasTest\n";
 
+prueba('contraseña nueva: límites de caracteres y bytes, ASCII, correo y NUL', function () {
+    $email = 'Persona@example.test';
+    $exactamente72Bytes = 'a1' . str_repeat('é', 35);
+    foreach (['abcd123456', 'ABCD123456', ' abcd1234 ', $exactamente72Bytes] as $clave) {
+        igual(null, Cuentas::errorClave($clave, $email));
+    }
+    $invalidas = [
+        '9 caracteres ASCII' => 'abcd12345',
+        '9 caracteres multibyte' => 'a1' . str_repeat('é', 7),
+        '73 bytes' => $exactamente72Bytes . 'x',
+        'sin letra ASCII' => str_repeat('é', 9) . '1',
+        'sin dígito ASCII' => 'abcdefghij１',
+        'parte local del correo con distinta caja' => 'prePErsoNa42',
+        'NUL' => "abcd123456\0",
+    ];
+    foreach ($invalidas as $caso => $clave) {
+        cierto(Cuentas::errorClave($clave, $email) !== null, $caso);
+    }
+});
+
 prueba('registro: crea un vecino U-XXXXX, con hash y la sesión abierta', function () {
     [$bd, $c] = nuevas();
-    $r = $c->registrar('marcos', 'Marcos@Correo.es', 'Marcos2026', true);
+    $r = $c->registrar('marcos', 'Marcos@Correo.es', 'Bici2026xy', true);
     cierto((bool) preg_match('/^U-\d{5}$/', $r['usuario']['id']), 'id');
     igual('vecino', $r['usuario']['rol']);
     igual('marcos@correo.es', $r['usuario']['email'], 'email en minúsculas');
     $hash = $bd->query("SELECT clave_hash FROM usuario WHERE email = 'marcos@correo.es'")->fetchColumn();
-    cierto($hash !== 'Marcos2026' && password_verify('Marcos2026', $hash), 'hash');
+    cierto($hash !== 'Bici2026xy' && password_verify('Bici2026xy', $hash), 'hash');
     igual($r['usuario']['id'], $c->usuarioDeSesion($r['token'])['id'], 'sesión');
 });
 

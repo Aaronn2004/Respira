@@ -62,7 +62,7 @@ final class Restablecimiento extends Base {
             $estado = !$u || !$t || ($proposito === self::ALTA && $u['rol'] !== 'trabajador')
                 ? 'no_valido' : (self::msDeFechaBD($t['caduca']) <= $this->ahora() ? 'caducado' : 'valido');
             $this->exigirValido(['estado' => $estado], $proposito);
-            $error = Cuentas::errorClave($u['rol'], $clave, $u['email']);
+            $error = Cuentas::errorClave($clave, $u['email']);
             if ($proposito === self::ALTA) {
                 if (!$error && password_verify($clave, $u['clave_hash'])) {
                     $error = 'Elige una contraseña distinta de la que te dieron.';
