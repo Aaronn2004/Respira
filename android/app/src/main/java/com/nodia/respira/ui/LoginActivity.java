@@ -47,7 +47,7 @@ public class LoginActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         repo = Repositorio.obtener(this);
         LinearLayout c = Ui.pantalla(this, "Iniciar sesión");
-        Ui.titulo(c, "Hola de nuevo");
+        Ui.titulo(c, "Entra con tu correo");
         Ui.parrafo(c, "Inicia sesión para acceder a Respira y consultar el mapa de tu ciudad.");
 
         errorGlobal = Ui.aviso(c, "", Nivel.ALTO);

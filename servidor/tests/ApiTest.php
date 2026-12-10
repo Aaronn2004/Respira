@@ -254,6 +254,12 @@ try {
         igual(201, pedir('POST', '/sesiones', ['email' => 'psanz@ayto.es', 'clave' => 'Personal2468!'])[0]);
         igual(404, pedir('POST', '/enlaces/' . $m[1], ['clave' => 'Otra2468!xx'])[0], 'un solo uso');
         igual(404, pedir('POST', '/panel/trabajadores/T-0001/enlace', [], $TOK['admin'])[0], 'la ruta de reenviar ya no existe');
+        // Baja: solo administración; su sesión de la app deja de valer
+        [, $s2] = pedir('POST', '/sesiones', ['email' => 'psanz@ayto.es', 'clave' => 'Personal2468!']);
+        igual(403, pedir('DELETE', '/panel/trabajadores/T-0001', null, $TOK['reparto'])[0]);
+        igual(200, pedir('DELETE', '/panel/trabajadores/T-0001', null, $TOK['admin'])[0]);
+        igual(401, pedir('GET', '/yo', null, $s2['token'])[0], 'la baja cierra su sesión');
+        igual(404, pedir('DELETE', '/panel/trabajadores/T-0001', null, $TOK['admin'])[0]);
     });
     prueba('aviso emitido: se registra una vez y el historial lo devuelve sin identidad de usuario', function () use (&$TOK) {
         [, $zonas] = pedir('GET', '/zonas');

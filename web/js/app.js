@@ -82,10 +82,17 @@ I.list=sv('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',18);
 
 /* ---------- datos ---------- */
 const TODAY=(d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(new Date());
-const MAG={o3:{n:'Ozono',ab:'O₃',u:'ppm'},temp:{n:'Temperatura',ab:'T',u:'°C'},ruido:{n:'Ruido',ab:'dB',u:'dB'}};
-const LIM={o3:[0.060,0.090],temp:[25,32],ruido:[55,65]};
+const MAG={o3:{n:'Ozono',ab:'O₃',u:'ppm'},temp:{n:'Temperatura',ab:'T',u:'°C'},ruido:{n:'Ruido',ab:'dB',u:'dB'},
+ // Gases SIMULADOS (historias GAS-01..05): el nodo no los mide; los genera el servidor
+ no2:{n:'NO₂',ab:'NO₂',u:'µg/m³',largo:'Dióxido de nitrógeno',sim:true},
+ so2:{n:'SO₂',ab:'SO₂',u:'µg/m³',largo:'Dióxido de azufre',sim:true},
+ co:{n:'CO',ab:'CO',u:'mg/m³',largo:'Monóxido de carbono',sim:true}};
+const MAG_NODO=['o3','temp','ruido'];      // las que mide el nodo (estado general, alertas, sensores del panel)
+const LIM={o3:[0.060,0.090],temp:[25,32],ruido:[55,65],no2:[40,200],so2:[125,350],co:[4,10]};
+const AVISO_GAS='Dato simulado: el nodo de Respira no mide este gas. Los datos oficiales están en la red valenciana de vigilancia de la calidad del aire.';
 /* ---------- efectos en la salud (mismo texto en web y app) ---------- */
-const EF_ICO={o3:'<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7"/>',temp:'<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 10v7"/>',ruido:'<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>'};
+const EF_ICO={o3:'<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7"/>',temp:'<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 10v7"/>',ruido:'<path d="M4 9.5h3.5L12 5v14l-4.5-4.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+ no2:'<circle cx="6.5" cy="13" r="3"/><circle cx="17.5" cy="13" r="3"/><circle cx="12" cy="6.5" r="2.5"/><path d="M8.6 11 10.6 8.4M15.4 11l-2-2.6"/>',so2:'<circle cx="6.5" cy="13" r="3"/><circle cx="17.5" cy="13" r="3"/><circle cx="12" cy="6.5" r="2.5"/><path d="M8.6 11 10.6 8.4M15.4 11l-2-2.6"/>',co:'<circle cx="8" cy="12" r="3.5"/><circle cx="16" cy="12" r="3.5"/><path d="M11.5 12h1"/>'};
 
 /* Las referencias sanitarias usan indicadores y periodos distintos de la escala del mapa. */
 const EF_B=[
@@ -106,14 +113,34 @@ const EF_B=[
    ['alto','53 dB Lden','tráfico vial','Referencia de la OMS para la exposición media a largo plazo, con ponderación de tarde y noche.'],
    ['grave','Exposición prolongada','','El ruido del tráfico se asocia con alteraciones del sueño y efectos cardiovasculares.']],
   peor:['Niños','Mayores','Personas con enfermedades cardiovasculares'],hacer:'Reduce la exposición, especialmente donde duermes',
-  fuente:'OMS Europa, guías de ruido ambiental de 2018',url:'https://www.who.int/publications/i/item/9789289053563'}];
+  fuente:'OMS Europa, guías de ruido ambiental de 2018',url:'https://www.who.int/publications/i/item/9789289053563'},
+ // Gases simulados: referencias oficiales reales; los valores del mapa son de demostración
+ {k:'no2',n:'Dióxido de nitrógeno (NO₂)',sim:true,lema:'Irrita las vías respiratorias; sale sobre todo del tráfico',pasos:[
+   ['medio','25 µg/m³','media de 24 h','Guía de la OMS de 2021 para la exposición diaria.'],
+   ['alto','200 µg/m³','media de 1 h','Valor límite horario para la protección de la salud.'],
+   ['grave','400 µg/m³','3 h seguidas','Umbral de alerta a la población.']],
+  peor:['Niños','Mayores','Asma o EPOC'],hacer:'En hora punta, camina por calles con menos tráfico',
+  fuente:'RD 102/2011 y guías de calidad del aire de la OMS (2021)',url:'https://www.boe.es/eli/es/rd/2011/01/28/102/con'},
+ {k:'so2',n:'Dióxido de azufre (SO₂)',sim:true,lema:'Irrita ojos y garganta; sale de quemar combustibles con azufre, como el de los barcos',pasos:[
+   ['medio','40 µg/m³','media de 24 h','Guía de la OMS de 2021 para la exposición diaria.'],
+   ['alto','350 µg/m³','media de 1 h','Valor límite horario para la protección de la salud.'],
+   ['grave','500 µg/m³','3 h seguidas','Umbral de alerta a la población.']],
+  peor:['Asma','Niños','Mayores'],hacer:'Si notas irritación, aléjate de chimeneas y de los motores de los barcos',
+  fuente:'RD 102/2011 y guías de calidad del aire de la OMS (2021)',url:'https://www.boe.es/eli/es/rd/2011/01/28/102/con'},
+ {k:'co',n:'Monóxido de carbono (CO)',sim:true,lema:'Reduce el oxígeno que llega a la sangre; sale de la combustión incompleta',pasos:[
+   ['medio','4 mg/m³','media de 24 h','Guía de la OMS de 2021 para la exposición diaria.'],
+   ['alto','10 mg/m³','máxima diaria de la media de 8 h','Valor límite para la protección de la salud.'],
+   ['grave','Espacios cerrados','','Con braseros o calentadores mal ventilados puede ser mortal. Si hay mareo o dolor de cabeza, ventila y llama al 112.']],
+  peor:['Personas con enfermedades del corazón','Embarazadas','Mayores'],hacer:'Al aire libre rara vez es un problema; revisa los aparatos de combustión de casa',
+  fuente:'RD 102/2011 y guías de calidad del aire de la OMS (2021)',url:'https://www.boe.es/eli/es/rd/2011/01/28/102/con'}];
 const EF_NV={medio:'Exposición',alto:'Referencia sanitaria',grave:'Salud pública'};
 const EF_ICO_B={hacer:'<path d="M20 6L9 17l-5-5"/>',peor:'<circle cx="9" cy="7" r="3"/><path d="M3 21v-1a6 6 0 0 1 12 0v1"/><path d="M16 3.5a3 3 0 0 1 0 6"/><path d="M21 21v-1a6 6 0 0 0-4-5.6"/>'};
 /* --------------------------------------------------------------
  * efectosB() --> Html
  * -------------------------------------------------------------- */
 const efectosB=()=>`<div class="efb-grid">${EF_B.map(e=>`<article class="efb">
- <header class="efb-top"><span class="efb-ico efb-${e.k}">${sv(EF_ICO[e.k],24,1.9)}</span><div><h3>${e.n}</h3><p>${e.lema}</p></div></header>
+ <header class="efb-top"><span class="efb-ico efb-${e.k}">${sv(EF_ICO[e.k],24,1.9)}</span><div><h3>${e.n}${e.sim?' <span class="badge b-sim">Simulado</span>':''}</h3><p>${e.lema}</p></div></header>
+ ${e.sim?`<p class="efb-sim">${AVISO_GAS}</p>`:''}
  <ol class="efb-pasos">${e.pasos.map(([nv,v,t,txt])=>`<li class="efb-p efb-${nv}"><span class="efb-v"><b>${v}</b>${t?`<small>${t}</small>`:''}</span><span class="efb-txt"><em>${EF_NV[nv]}</em>${txt}</span></li>`).join('')}</ol>
  <div class="efb-pie"><div class="efb-fila">${sv(EF_ICO_B.peor,16,2)}<span class="efb-chips">${e.peor.map(p=>`<span>${p}</span>`).join('')}</span></div>
  <div class="efb-fila efb-hacer">${sv(EF_ICO_B.hacer,16,2.4)}<b>${e.hacer}</b></div></div>
@@ -128,10 +155,10 @@ const guiaRango=(k,i)=>{const l=LIM[k];return i===0?'&lt; '+fmt(l[0],k):i===1?fm
  * guiaHTML() --> Html
  * -------------------------------------------------------------- */
 const guiaHTML=()=>`<div class="gv-grid">${Object.keys(MAG).map(k=>`<article class="gv" data-k="${k}">
- <header class="gv-top"><span class="efb-ico efb-${k}">${sv(EF_ICO[k],22,1.9)}</span><div><h3>${MAG[k].n}</h3><span class="gv-u">${k==='o3'?MAG[k].ab+' · ':''}${MAG[k].u}</span></div></header>
+ <header class="gv-top"><span class="efb-ico efb-${k}">${sv(EF_ICO[k],22,1.9)}</span><div><h3>${MAG[k].largo||MAG[k].n}${MAG[k].sim?' <span class="badge b-sim">Simulado</span>':''}</h3><span class="gv-u">${k==='o3'||MAG[k].sim?MAG[k].ab+' · ':''}${MAG[k].u}</span></div></header>
  <div class="gv-barra" aria-hidden="true"><i class="lv-b"></i><i class="lv-m"></i><i class="lv-a"></i></div>
  <ul class="gv-niv">${['bajo','medio','alto'].map((n,i)=>`<li><span class="badge b-${n}">${NIV[n]}</span><b class="gv-r">${guiaRango(k,i)}</b></li>`).join('')}</ul>
- <span class="gv-fuente">Cortes orientativos de Respira.</span></article>`).join('')}</div>
+ <span class="gv-fuente">${MAG[k].sim?'Cortes orientativos de Respira. '+AVISO_GAS:'Cortes orientativos de Respira.'}</span></article>`).join('')}</div>
  <div class="gv-estado"><b class="ef-t">Estado del dato</b><div class="gv-est">${[
   ['real','Reciente','Medido en la última hora.'],
   ['ant','Antiguo','Medido hace entre 1 y 24 horas. Se muestra con su hora.'],
@@ -163,11 +190,12 @@ const nivel=(m,v)=>v==null?'none':v<LIM[m][0]?'bajo':v<LIM[m][1]?'medio':'alto';
 /* --------------------------------------------------------------
  * zona: Zona --> nivelGeneral() --> Nivel
  * -------------------------------------------------------------- */
-const nivelGeneral=z=>{const c={bajo:0,medio:1,alto:2};const ls=['o3','temp','ruido'].map(k=>nivel(k,z[k])).filter(l=>l in c);if(!ls.length)return 'none';return ['bajo','medio','alto'][Math.round(ls.reduce((a,l)=>a+c[l],0)/ls.length)]};
+// Los gases simulados no entran en el estado general: solo lo que mide el nodo.
+const nivelGeneral=z=>{const c={bajo:0,medio:1,alto:2};const ls=MAG_NODO.map(k=>nivel(k,z[k])).filter(l=>l in c);if(!ls.length)return 'none';return ['bajo','medio','alto'][Math.round(ls.reduce((a,l)=>a+c[l],0)/ls.length)]};
 /* --------------------------------------------------------------
  * valor: R | Ausente, magnitud: Magnitud --> fmt() --> Text
  * -------------------------------------------------------------- */
-const fmt=(v,m)=>v==null?'—':m==='o3'?(+v).toFixed(3):m==='temp'?(+v).toFixed(1):String(Math.round(v));
+const fmt=(v,m)=>v==null?'—':m==='o3'?(+v).toFixed(3):m==='temp'?(+v).toFixed(1):m==='co'?(+v).toFixed(2):String(Math.round(v));
 const FORMATO_RUIDO=new Intl.NumberFormat('es-ES',{maximumFractionDigits:1});
 /* --------------------------------------------------------------
  * valor: R | Ausente, magnitud: Magnitud --> fmtSerie() --> Text
@@ -183,11 +211,12 @@ const hace=m=>m==null?'sin datos':m<60?`hace ${m} min`:m<1440?`hace ${Math.round
  * -------------------------------------------------------------- */
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Escenario local de demostración, indexado por los identificadores del GeoJSON.
+// [min desde la última, mediciones, O₃, T, ruido, NO₂, SO₂, CO] (los gases, simulados)
 const MEDICIONES_COSTA={
- clot:[8,28,0.052,24.1,49], baladre:[12,21,0.064,24.6,51],
- castell:[17,16,0.049,26.5,59], ermita:[94,23,0.058,24.6,58],
- oller:[11,12,0.047,24.3,52], 'platja-nord':[5,36,0.069,28.7,68],
- venecia:[21,10,0.047,24.2,53], marenys:[null,0,null,null,null],
+ clot:[8,28,0.052,24.1,49,14,3.4,0.24], baladre:[12,21,0.064,24.6,51,16,3.1,0.26],
+ castell:[17,16,0.049,26.5,59,22,3.6,0.31], ermita:[94,23,0.058,24.6,58,19,4.2,0.28],
+ oller:[11,12,0.047,24.3,52,13,4.0,0.22], 'platja-nord':[5,36,0.069,28.7,68,11,4.6,0.19],
+ venecia:[21,10,0.047,24.2,53,9,5.1,0.17], marenys:[null,0,null,null,null,null,null,null],
 };
 const ESTADO_DATO={reciente:'Reciente',antiguo:'Antiguo',estimado:'Estimado',sin_datos:'Sin datos'};
 const SIN_DATO={valor:null,estado:'sin_datos',momento:null,origen:null};
@@ -199,8 +228,8 @@ const detalleDemo=(valor,minutos)=>valor==null?SIN_DATO:{
  valor,estado:minutos>60?'antiguo':'reciente',momento:new Date(Date.now()-minutos*60000).toISOString(),origen:'simulado',
 };
 const ZONAS=window.RespiraGrauPlatja.features.map(({id,properties,geometry})=>{
- const [hace,nm,o3,temp,ruido]=URL_API?[null,0,null,null,null]:MEDICIONES_COSTA[id];
- const valores={o3,temp,ruido};
+ const [hace,nm,o3,temp,ruido,no2,so2,co]=URL_API?[null,0,null,null,null,null,null,null]:MEDICIONES_COSTA[id];
+ const valores={o3,temp,ruido,no2,so2,co};
  return {id,n:properties.nombre,etiqueta:properties.etiqueta,tipo:properties.tipo,ancla:properties.ancla,
   geometry,hace,nm,...valores,detalle:Object.fromEntries(Object.entries(valores).map(([k,v])=>[k,detalleDemo(v,hace)])),
   mejor:hace!=null&&hace<=60?valores:{},disponible:!URL_API};
@@ -212,13 +241,60 @@ const TIPOS_ZONA={parque:['Parque','Parques y plazas'],playa:['Playa','Playas']}
  * -------------------------------------------------------------- */
 const byZ=id=>ZONAS.find(z=>z.id===id);
 /* --------------------------------------------------------------
+ * # Mapa de calor: medias por celda de unos 22 m (API /mapa-calor).
+ * # Sin API se generan celdas simuladas alrededor de las zonas y por
+ * # recorridos por Gandia, para el prototipo.
+ * -------------------------------------------------------------- */
+let CALOR={celdas:[],simulado:false,horas:24,version:0};
+/* --------------------------------------------------------------
+ * # effects: actualiza el mapa de calor compartido.
+ * datos: Datos --> actualizarCalor()
+ * -------------------------------------------------------------- */
+function actualizarCalor(datos){CALOR={celdas:datos.celdas||[],simulado:Boolean(datos.simulado),horas:datos.horas||24,version:CALOR.version+1}}
+/* --------------------------------------------------------------
+ * # Celdas simuladas estables (mismo resultado en cada carga).
+ * calorDemo() --> Datos
+ * -------------------------------------------------------------- */
+function calorDemo(){
+ let semilla=20261207;const az=()=>((semilla=(semilla*1103515245+12345)%2147483648)/2147483648);
+ const PASO_LAT=0.0002,PASO_LNG=0.00026,celdas=new Map();
+ const poner=(lat,lng,v)=>{const gy=Math.round(lat/PASO_LAT),gx=Math.round(lng/PASO_LNG),k=gy+':'+gx;
+  if(!celdas.has(k))celdas.set(k,{lat:+(gy*PASO_LAT).toFixed(6),lng:+(gx*PASO_LNG).toFixed(6),o3:null,temp:null,ruido:null,no2:null,so2:null,co:null,n:0});
+  const c=celdas.get(k);for(const m of Object.keys(MAG))if(v[m]!=null)c[m]=c[m]==null?v[m]:(c[m]+v[m])/2;c.n+=6+Math.floor(az()*20);};
+ const ruido=(v,m)=>v==null?null:+(v*(1+(az()-.5)*(m==='o3'?.3:.12))).toFixed(m==='o3'?3:1);
+ const valores=z=>({o3:z.o3,temp:z.temp,ruido:z.ruido,no2:z.no2,so2:z.so2,co:z.co});
+ // Alrededor de cada zona con datos
+ for(const z of ZONAS){if(z.o3==null&&z.temp==null&&z.ruido==null)continue;const [lng,lat]=z.ancla;
+  for(let i=0;i<26;i++){const a=az()*Math.PI*2,d=Math.sqrt(az())*0.0011;const v=valores(z);poner(lat+Math.sin(a)*d,lng+Math.cos(a)*d*1.28,{o3:ruido(v.o3,'o3'),temp:ruido(v.temp,'temp'),ruido:ruido(v.ruido,'ruido'),no2:ruido(v.no2,'no2'),so2:ruido(v.so2,'so2'),co:ruido(v.co,'co')})}}
+ // Recorridos por Gandia: centro, estación, Serpis, Grau y playa
+ const PASO={centro:[38.9672,-0.1806,{o3:0.048,temp:27.5,ruido:63,no2:34,so2:3.8,co:0.42}],estacion:[38.9697,-0.1858,{o3:0.052,temp:28.2,ruido:66,no2:41,so2:4.1,co:0.48}],
+  universidad:[38.9765,-0.1793,{o3:0.041,temp:26.4,ruido:57,no2:21,so2:3.2,co:0.29}],serpis:[38.9805,-0.1690,{o3:0.039,temp:25.6,ruido:52,no2:15,so2:3.0,co:0.22}],
+  roís:[38.9628,-0.1900,{o3:0.044,temp:27.9,ruido:58,no2:27,so2:3.5,co:0.35}],benipeixcar:[38.9590,-0.1745,{o3:0.043,temp:26.8,ruido:55,no2:24,so2:3.3,co:0.31}]};
+ const conZona=ZONAS.filter(z=>z.o3!=null);
+ const rutas=[['centro','estacion'],['centro','universidad'],['universidad','serpis'],['centro','benipeixcar'],['estacion','roís'],['centro','roís']]
+  .map(([a,b])=>[PASO[a],PASO[b]]);
+ if(conZona.length)rutas.push([PASO.serpis,[conZona[0].ancla[1],conZona[0].ancla[0],valores(conZona[0])]]);
+ for(let i=1;i<conZona.length;i++){const a=conZona[i-1],b=conZona[i];rutas.push([[a.ancla[1],a.ancla[0],valores(a)],[b.ancla[1],b.ancla[0],valores(b)]])}
+ for(const [[la1,ln1,v1],[la2,ln2,v2]] of rutas){
+  const pasos=Math.max(2,Math.round(Math.hypot((la2-la1)/PASO_LAT,(ln2-ln1)/PASO_LNG)));let des=0;
+  for(let i=0;i<=pasos;i++){const t=i/pasos;des+=(az()-.5)*0.00012;
+   const mezcla=m=>v1[m]==null||v2[m]==null?(v1[m]??v2[m]):v1[m]+(v2[m]-v1[m])*t;
+   poner(la1+(la2-la1)*t+des,ln1+(ln2-ln1)*t-des,Object.fromEntries(Object.keys(MAG).map(m=>[m,ruido(mezcla(m),m)])))}}
+ return {celdas:[...celdas.values()].map(c=>({...c,o3:c.o3==null?null:+c.o3.toFixed(3),temp:c.temp==null?null:+c.temp.toFixed(1),no2:c.no2==null?null:+c.no2.toFixed(1),so2:c.so2==null?null:+c.so2.toFixed(1),co:c.co==null?null:+c.co.toFixed(2),ruido:c.ruido==null?null:Math.round(c.ruido)})),simulado:true,horas:24,version:1};
+}
+/* --------------------------------------------------------------
+ * # effects: lee el mapa de calor (genera el simulado sin API).
+ * calor() --> Datos
+ * -------------------------------------------------------------- */
+const calor=()=>{if(!URL_API&&!CALOR.celdas.length)CALOR=calorDemo();return CALOR};
+/* --------------------------------------------------------------
  * zona: Zona, magnitud: Magnitud --> lectura() --> Datos
  * -------------------------------------------------------------- */
 const lectura=(z,k)=>z.detalle[k]||SIN_DATO;
 /* --------------------------------------------------------------
  * zona: Zona --> lecturas() --> [Datos]
  * -------------------------------------------------------------- */
-const lecturas=z=>Object.keys(MAG).map(k=>lectura(z,k)).filter(d=>d.estado!=='sin_datos');
+const lecturas=z=>MAG_NODO.map(k=>lectura(z,k)).filter(d=>d.estado!=='sin_datos');   // las del nodo (los gases van aparte)
 /* --------------------------------------------------------------
  * # effects: lee la magnitud seleccionada.
  * zona: Zona --> zonaMapa() --> Datos
@@ -614,7 +690,7 @@ function vMapa(){
  const filtrosComunidad=[['todos','Todos'],['ruido','Ruido'],['temp','Temperatura'],['aire','Aire']];
  const nivelesComunidad=S.avt==='todos'?['Bajo','Medio','Alto']:PERC[S.avt].lv;
  const aviso=AVISOS.filter(avOk);
- const simulada=sensores?ZONAS.some(z=>lecturas(z).some(d=>d.origen==='simulado')):aviso.some(a=>a.simulado);
+ const simulada=sensores?(MAG[S.mag]?.sim||ZONAS.some(z=>lecturas(z).some(d=>d.origen==='simulado'))):aviso.some(a=>a.simulado);
  /* --------------------------------------------------------------
   * lista: [[Text]_2], accion: Text, actual: Text, grupo: Text --> opciones() --> Html
   * -------------------------------------------------------------- */
@@ -624,8 +700,8 @@ function vMapa(){
  return header('mapa')+`<main class="mapa-pagina wrap">
   <div class="mapa-encabezado">
    <div><h1>${sensores?'Mapa del Grau i Platja':'Comunidad del Grau i Platja'}</h1>
-    <p>${sensores?'Ozono, temperatura y ruido en parques, plazas y playas del litoral de Gandia.':'Percepciones de ruido, calor y calidad del aire en el litoral de Gandia.'}</p></div>
-   ${simulada?`<span class="mapa-simulacion">${URL_API?'Incluye ':''}${sensores?'mediciones simuladas':'percepciones simuladas'}</span>`:''}
+    <p>${sensores?(MAG[S.mag]?.sim?AVISO_GAS:'Ozono, temperatura y ruido medidos por los sensores que recorren Gandia; NO₂, SO₂ y CO, simulados. La lista resume parques, plazas y playas.'):'Percepciones de ruido, calor y calidad del aire en el litoral de Gandia.'}</p></div>
+   ${simulada?`<span class="mapa-simulacion">${sensores&&MAG[S.mag]?.sim?'Gas simulado':(URL_API?'Incluye ':'')+(sensores?'mediciones simuladas':'percepciones simuladas')}</span>`:''}
   </div>
   <div class="mapa-filtros">
    <nav class="mapa-capas" aria-label="Capas del mapa">
@@ -644,10 +720,13 @@ function vMapa(){
     <div class="mapa-pie">
      <div class="mapa-leyenda" aria-label="Leyenda">
       <strong>${sensores?(S.mag==='gen'?'Estado general':MAG[S.mag].n+' · '+MAG[S.mag].u):'Intensidad percibida'}</strong>
+      ${sensores&&calor().celdas.length?`<span class="mapa-calor-escala" aria-label="Escala de color: de Bajo a Alto"><span>Bajo</span><i></i><span>Alto</span></span>
+      <span class="hint">Media de ${calor().horas} h en círculos de 22 m · toca el mapa para ver el valor</span>`:`
       <span><i class="mapa-punto gm-bajo"></i>${sensores?'Bajo':nivelesComunidad[0]}</span>
       <span><i class="mapa-punto gm-medio"></i>${sensores?'Medio':nivelesComunidad[1]}</span>
       <span><i class="mapa-punto gm-alto"></i>${sensores?'Alto':nivelesComunidad[2]}</span>
-      ${sensores?`<span><i class="mapa-punto gm-old"></i>Antiguo</span><span><i class="mapa-punto gm-estimada"></i>Estimado</span><span><i class="mapa-punto gm-none"></i>Sin datos</span><button type="button" class="gv-abrir" data-act="guia">Qué significan los niveles</button>`:''}
+      ${sensores?`<span><i class="mapa-punto gm-old"></i>Antiguo</span><span><i class="mapa-punto gm-estimada"></i>Estimado</span><span><i class="mapa-punto gm-none"></i>Sin datos</span>`:''}`}
+      ${sensores?`<button type="button" class="gv-abrir" data-act="guia">Qué significan los niveles</button>`:''}
      </div>
      <a class="mapa-fuente" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Contornos © colaboradores de OpenStreetMap</a>
     </div>
@@ -736,23 +815,33 @@ function tramos(valores,incluir){
 /* --------------------------------------------------------------
  * series: [Serie], magnitud: Magnitud, periodo: Text --> graficaSeries() --> Html
  * -------------------------------------------------------------- */
-function graficaSeries(series,mag,per){
+/* Zoom y punto elegido de la gráfica: se olvidan al cambiar de zona, magnitud o periodo */
+const ZOOM_SERIE={clave:null,a:0,b:0,sel:null};let PANEL_SERIE=null;
+/* Escala vertical centrada en los datos (no en los umbrales): el umbral de encima solo se incluye si está
+   cerca. Así una zona en Bajo se ve verde, como en el mapa, y no domina el naranja de una franja vacía. */
+function escalaSerie(vals,mag){const[medio,alto]=LIM[mag],lo=Math.min(...vals),hi=Math.max(...vals);
+ const umbral=hi<medio?medio:hi<alto?alto:null,cerca=umbral!=null&&umbral-hi<=Math.max(hi-lo,Math.abs(hi)*.1)*.35;
+ const arriba=cerca?umbral:hi,rango=(arriba-lo)||Math.abs(arriba)*.2||1;
+ const min=lo-rango*.12;return[MAG[mag].u==='°C'?min:Math.max(0,min),arriba+rango*.12]}
+function graficaSeries(series,mag,per,nombres=[]){
  const [medio,alto]=LIM[mag],unidad=MAG[mag].u;
- const datos=series.flatMap(({observados,estimados})=>[...observados,...estimados]).filter(v=>v!=null);
- const base=Math.min(medio,...datos),techo=Math.max(alto,...datos);
- const margen=(techo-base)*.12;
- const min=Math.max(0,base-margen),max=techo+margen;
+ const fuente0=series[0],total=fuente0.observados.length,clave=[nombres.join('|'),mag,per,per==='custom'?fuente0.inicio:'',total].join('·');   // sin la hora de inicio: avanza con el reloj
+ if(ZOOM_SERIE.clave!==clave)Object.assign(ZOOM_SERIE,{clave,a:0,b:total-1,sel:null});
+ const za=ZOOM_SERIE.a,zb=ZOOM_SERIE.b,ampliada=za>0||zb<total-1;
+ const datos=series.flatMap(({observados,estimados})=>[...observados.slice(za,zb+1),...estimados.slice(za,zb+1)]).filter(v=>v!=null);
+ const[min,max]=escalaSerie(datos,mag);
  const fuente=series[0],n=fuente.observados.length;
  let formatoEje=per==='24h'?HORA_SERIE:FECHA_SERIE;
  if(per==='custom'){
   const mismoDia=FECHA_SERIE_UTC.format(fuente.inicio)===FECHA_SERIE_UTC.format(fuente.fin);
   formatoEje=mismoDia?HORA_SERIE_UTC:FECHA_SERIE_UTC;
  }
+ if(ampliada&&per!=='custom'&&(zb-za+1)*fuente.paso<=36*3600000)formatoEje=(zb-za+1)*fuente.paso<=20*3600000?HORA_SERIE:MOMENTO_SERIE;
  /* --------------------------------------------------------------
   * # effects: lee el tamaño de la serie.
   * indice: N --> x() --> R
   * -------------------------------------------------------------- */
- const x=i=>(i+.5)/n*1000;
+ const vis=zb-za+1,x=i=>(i-za+.5)/vis*1000;
  /* --------------------------------------------------------------
   * # effects: lee el rango vertical de la gráfica.
   * valor: R --> y() --> R
@@ -780,18 +869,56 @@ function graficaSeries(series,mag,per){
  }).join('');
  const sinDatos=tramos(fuente.observados,(_,i)=>series.every(s=>s.observados[i]==null&&s.estimados[i]==null));
  return `<div class="serie-grafica" aria-label="Gráfica de ${MAG[mag].n} en ${unidad}">
-  <div class="serie-valores" aria-hidden="true">${[alto,medio].map(v=>`<span style="top:${y(v)/3}%">${fmtSerie(v,mag)}</span>`).join('')}</div>
-  <div class="serie-dibujo">
+  <div class="serie-valores" aria-hidden="true">${[alto,medio].filter(v=>v>min&&v<max).map(v=>`<span style="top:${y(v)/3}%">${fmtSerie(v,mag)}</span>`).join('')}</div>
+  <div class="serie-dibujo" tabindex="0" aria-label="Gráfica interactiva: flechas izquierda y derecha para recorrer los puntos">
    <svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Evolución de ${MAG[mag].n} (${unidad}). Consulta los datos en la tabla de la gráfica.">
-    ${bandas.map(([a,b,nivel])=>`<rect width="1000" y="${y(b)}" height="${y(a)-y(b)}" fill="var(--lv-${nivel}-soft)"/>`).join('')}
-    ${sinDatos.map(([a,b])=>`<rect class="serie-hueco" x="${a/n*1000}" width="${(b-a+1)/n*1000}" height="300"/>`).join('')}
+    ${bandas.map(([a,b,nivel])=>{const ya=y(Math.max(min,Math.min(max,a))),yb=y(Math.max(min,Math.min(max,b)));return ya>yb?`<rect width="1000" y="${yb}" height="${ya-yb}" fill="var(--lv-${nivel}-soft)"/>`:''}).join('')}
+    ${sinDatos.map(([a,b])=>`<rect class="serie-hueco" x="${(a-za)/vis*1000}" width="${(b-a+1)/vis*1000}" height="300"/>`).join('')}
     ${[medio,alto].map(v=>`<line class="serie-umbral" x2="1000" y1="${y(v)}" y2="${y(v)}"/>`).join('')}
     <g class="serie-trazos">${seriesSvg}</g>
    </svg>
-   <div class="serie-eje">${[0,.25,.5,.75,1].map(p=>`<span>${formatoEje.format(fuente.inicio+(fuente.fin-fuente.inicio)*p)}</span>`).join('')}</div>
+   ${(()=>{const i=ZOOM_SERIE.sel,ok=i!=null&&i>=za&&i<=zb;return `<div class="serie-cursor" ${ok?`style="left:${(i-za+.5)/vis*100}%"`:'hidden'} aria-hidden="true"><i></i>${series.map((s,j)=>{const v=ok?(s.observados[i]??s.estimados[i]):null;return `<b class="${j?'serie-b':''}" ${v==null?'hidden':`style="top:${y(v)/3}%"`}></b>`}).join('')}</div>`})()}
+   <div class="serie-seleccion" hidden aria-hidden="true"></div>
+   <div class="serie-eje">${[0,.25,.5,.75,1].map(p=>`<span>${formatoEje.format(fuente.inicio+(za+(vis)*p)*fuente.paso)}</span>`).join('')}</div>
   </div>
- </div>`;
+ </div>
+ <div class="serie-punto" role="status" aria-live="polite">${ZOOM_SERIE.sel!=null&&ZOOM_SERIE.sel>=za&&ZOOM_SERIE.sel<=zb?textoPuntoSerie(series,nombres,mag,per,ZOOM_SERIE.sel):'<span class="hint">Toca o pasa el ratón por la gráfica para ver un punto exacto. Arrastra en horizontal para ampliar un tramo.</span>'}</div>`;
 }
+/* --------------------------------------------------------------
+ * Texto del punto elegido: hora del intervalo y valor de cada serie (medido, simulado o estimado)
+ * series: [Serie], nombres: [Text], magnitud: Magnitud, periodo: Text, indice: N --> textoPuntoSerie() --> Html
+ * -------------------------------------------------------------- */
+function textoPuntoSerie(series,nombres,mag,per,i){
+ const s0=series[0],m=MAG[mag];
+ const filas=series.map((s,j)=>{const v=s.observados[i]??s.estimados[i],tipo=s.observados[i]!=null?(s.origen[i]==='simulado'?'Simulado':'Medido'):s.estimados[i]!=null?'Estimado':null;
+  return `<span class="serie-punto-fila">${series.length>1?`<i class="serie-muestra${j?' serie-b':''}" aria-hidden="true"></i>${esc(nombres[j]||'')}: `:''}${v==null?'<b>Sin datos</b>':`<b>${fmtSerie(v,mag)} ${m.u}</b> ${badge(mag,v)} <small>${tipo}</small>`}</span>`}).join('');
+ return `<span class="serie-punto-hora">${momentoSerie(s0.inicio+i*s0.paso,per)} – ${momentoSerie(s0.inicio+(i+1)*s0.paso,per)}</span>${filas}`;
+}
+/* Interacción de la gráfica: el punto bajo el dedo o el ratón, elegir con un toque, arrastrar para ampliar y flechas del teclado */
+(function(){
+ let arrastre=null;
+ const datos=el=>el.closest('.serie-panel')?PANEL_SERIE:null;
+ const indice=(d,el,x)=>{const r=el.getBoundingClientRect();return Math.max(ZOOM_SERIE.a,Math.min(ZOOM_SERIE.b,ZOOM_SERIE.a+Math.floor((x-r.left)/r.width*(ZOOM_SERIE.b-ZOOM_SERIE.a+1))))};
+ function mostrar(dib,d,i,fijo){const vis=ZOOM_SERIE.b-ZOOM_SERIE.a+1,c=dib.querySelector('.serie-cursor'),svg=dib.querySelector('svg');if(!c||!svg)return;
+  const px=(i-ZOOM_SERIE.a+.5)/vis*100;c.hidden=false;c.style.left=px+'%';
+  const vals=d.series.flatMap(s=>[...s.observados.slice(ZOOM_SERIE.a,ZOOM_SERIE.b+1),...s.estimados.slice(ZOOM_SERIE.a,ZOOM_SERIE.b+1)]).filter(v=>v!=null);
+  const[min,max]=escalaSerie(vals,d.mag);
+  c.querySelectorAll('b').forEach((b,j)=>{const s=d.series[j],v=s&&(s.observados[i]??s.estimados[i]);b.hidden=v==null;if(v!=null)b.style.top=((max-v)/(max-min)*100)+'%'});
+  const t=dib.closest('.serie-panel').querySelector('.serie-punto');if(t)t.innerHTML=textoPuntoSerie(d.series,d.nombres,d.mag,d.per,i);
+  if(fijo)ZOOM_SERIE.sel=i}
+ document.addEventListener('pointerdown',e=>{const dib=e.target.closest('.serie-dibujo');if(!dib||!datos(dib))return;const svg=dib.querySelector('svg');
+  arrastre={dib,x0:e.clientX,x:e.clientX,id:e.pointerId,mov:false};dib.setPointerCapture?.(e.pointerId)});
+ document.addEventListener('pointermove',e=>{const dib=arrastre?arrastre.dib:e.target.closest('.serie-dibujo');if(!dib)return;const d=datos(dib);if(!d)return;
+  if(arrastre){arrastre.x=e.clientX;if(Math.abs(arrastre.x-arrastre.x0)>8){arrastre.mov=true;const r=dib.querySelector('svg').getBoundingClientRect(),sel=dib.querySelector('.serie-seleccion');
+   sel.hidden=false;sel.style.left=(Math.min(arrastre.x0,arrastre.x)-r.left)/r.width*100+'%';sel.style.width=Math.abs(arrastre.x-arrastre.x0)/r.width*100+'%';return}}
+  if(e.pointerType==='mouse'||arrastre)mostrar(dib,d,indice(d,dib.querySelector('svg'),e.clientX),false)});
+ document.addEventListener('pointerup',e=>{if(!arrastre)return;const{dib,x0,x,mov}=arrastre;arrastre=null;const d=datos(dib);if(!d)return;const svg=dib.querySelector('svg');
+  if(mov){const a=indice(d,svg,Math.min(x0,x)),b=indice(d,svg,Math.max(x0,x));if(b-a>=2){ZOOM_SERIE.a=a;ZOOM_SERIE.b=b}dib.querySelector('.serie-seleccion').hidden=true;render();return}
+  const i=indice(d,svg,x);mostrar(dib,d,i,true)});
+ document.addEventListener('pointercancel',()=>{if(arrastre){arrastre.dib.querySelector('.serie-seleccion').hidden=true;arrastre=null}});
+ document.addEventListener('keydown',e=>{const dib=e.target.closest&&e.target.closest('.serie-dibujo');if(!dib||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;const d=datos(dib);if(!d)return;e.preventDefault();
+  const i=ZOOM_SERIE.sel??ZOOM_SERIE.b;const n=e.key==='Home'?ZOOM_SERIE.a:e.key==='End'?ZOOM_SERIE.b:Math.max(ZOOM_SERIE.a,Math.min(ZOOM_SERIE.b,i+(e.key==='ArrowLeft'?-1:1)));mostrar(dib,d,n,true)});
+})();
 
 /* --------------------------------------------------------------
  * series: [Serie], nombres: [Text], magnitud: Magnitud, periodo: Text --> tablaSerie() --> Html
@@ -818,6 +945,7 @@ function tablaSerie(series,nombres,mag,per){
  * series: [Serie], nombres: [Text], magnitud: Magnitud, periodo: Text --> panelSerie() --> Html
  * -------------------------------------------------------------- */
 function panelSerie(series,nombres,mag,per){
+ PANEL_SERIE={series,nombres,mag,per};
  const comparar=series.length===2;
  const hayDatos=series.some(s=>s.observados.some(v=>v!=null));
  return `<section class="serie-panel" aria-labelledby="serie-titulo">
@@ -827,7 +955,14 @@ function panelSerie(series,nombres,mag,per){
     <span><i class="serie-muestra serie-b" aria-hidden="true"></i>B · ${esc(nombres[1])}</span>
    </div>`:''}
   </div>
-  ${hayDatos?graficaSeries(series,mag,per):'<p class="note">No hay mediciones en este periodo.</p>'}
+  ${MAG[mag].sim?`<p class="note serie-aviso-gas" role="note"><span class="badge b-sim">Simulado</span> ${AVISO_GAS} No sirve para sacar conclusiones.</p>`:''}
+  ${hayDatos?`<div class="serie-zoom" role="group" aria-label="Ampliar la gráfica">
+   <button type="button" class="btn sm sec" data-act="zoomSerie" data-arg="mas" aria-label="Ampliar la gráfica">+ Ampliar</button>
+   <button type="button" class="btn sm sec" data-act="zoomSerie" data-arg="menos" aria-label="Reducir la gráfica">− Reducir</button>
+   <button type="button" class="btn sm sec" data-act="zoomSerie" data-arg="izq" aria-label="Ver antes">‹</button>
+   <button type="button" class="btn sm sec" data-act="zoomSerie" data-arg="der" aria-label="Ver después">›</button>
+   <button type="button" class="btn sm sec" data-act="zoomSerie" data-arg="todo">Ver todo</button>
+  </div>${graficaSeries(series,mag,per,nombres)}`:'<p class="note">No hay mediciones en este periodo.</p>'}
   <ul class="serie-leyenda" aria-label="Leyenda de la gráfica">
    ${Object.entries(NIV).map(([k,n])=>`<li><i class="mapa-punto gm-${k}" aria-hidden="true"></i>${n}</li>`).join('')}
    ${haySimulacion(series)?'<li><i class="serie-muestra serie-lectura-simulada" aria-hidden="true"></i>Simulado</li>':''}
@@ -855,7 +990,7 @@ function alertasSerie(serie,mag,per){
   * evento: Datos --> evento() --> Html
   * -------------------------------------------------------------- */
  const evento=e=>`<li><b>${m.n} · ${fmtSerie(e.valor,mag)} ${m.u}</b>${badge(mag,e.valor)}
-  <span>${momentoSerie(e.momento,per)}${etiquetaOrigen(e)}</span></li>`;
+  <span>${momentoSerie(e.momento,per)}${e.hasta?' – '+momentoSerie(e.hasta,per).split(', ').pop():''}${etiquetaOrigen(e)}</span></li>`;
  return `<section class="serie-panel serie-eventos" aria-labelledby="serie-eventos">
   <h2 id="serie-eventos">Alertas y picos</h2>
   <h3>Periodos en nivel ${alertas.length?NIV[alertas[0].nivel]:'Medio o Alto'}</h3>
@@ -999,7 +1134,7 @@ function escalaPos(k,v){
  * zona: Zona --> puntuacionParque() --> R
  * -------------------------------------------------------------- */
 function puntuacionParque(z){
- const magnitudes=Object.keys(MAG).filter(k=>z[k]!=null);
+ const magnitudes=MAG_NODO.filter(k=>z[k]!=null);
  return magnitudes.reduce((suma,k)=>suma+z[k]/LIM[k][0],0)/magnitudes.length;
 }
 /* --------------------------------------------------------------
@@ -1036,7 +1171,10 @@ function vInicio(){
  const escalaParques={bajo:'Favorable',medio:'Intermedio',alto:'Desfavorable'};
  const pausa=TV.pausaEn!==null;
  const aytosVerificados=window.RespiraDatos?.ayuntamientosVerificados();
- const MED=[['o3','Ozono','Se forma con el sol y el tráfico. Irrita ojos y vías respiratorias, sobre todo las tardes de verano.'],['temp','Temperatura','Las calles sin sombra acumulan calor. Medirla por zonas muestra dónde faltan árboles y refugios climáticos.'],['ruido','Ruido','El tráfico y el ocio nocturno afectan al descanso y a la salud. Se mide en decibelios.']];
+ const MED=[['o3','Ozono','Se forma con el sol y el tráfico. Irrita ojos y vías respiratorias, sobre todo las tardes de verano.'],['temp','Temperatura','Las calles sin sombra acumulan calor. Medirla por zonas muestra dónde faltan árboles y refugios climáticos.'],['ruido','Ruido','El tráfico y el ocio nocturno afectan al descanso y a la salud. Se mide en decibelios.'],
+  ['no2','NO₂','Sale de los tubos de escape: sube en hora punta y en las calles con más coches. Simulado: el nodo no lo mide.'],
+  ['so2','SO₂','En La Safor es muy bajo; lo emiten sobre todo los barcos y la industria. Simulado: el nodo no lo mide.'],
+  ['co','CO','Gas sin olor de la combustión incompleta. En la calle suele estar en décimas de mg/m³. Simulado: el nodo no lo mide.']];
  const PORT=[[I.jardinero,'Personal municipal','Las brigadas de limpieza y de jardines lo llevan en su ruta de trabajo.'],[I.biciPort,'Bicis y motos compartidas','El vehículo envía datos mientras circula.'],[I.busPort,'Autobuses urbanos','Cubren las avenidas principales todo el día.'],[I.voluntario,'Vecinos voluntarios','Recogen un sensor en un punto de reparto, pasean y ganan puntos.']];
  const parques=ZONAS.filter(z=>z.tipo==='parque'&&nivelGeneral(z.mejor)!=='none')
   .sort((a,b)=>ORDEN_NIVEL[nivelGeneral(a.mejor)]-ORDEN_NIVEL[nivelGeneral(b.mejor)]
@@ -1061,7 +1199,7 @@ function vInicio(){
     <p class="tv-proposito">Calidad ambiental urbana</p>
     <h1 class="tv-h1">El aire de tus parques, medido calle a calle</h1>
     <ul class="tv-magnitudes" aria-label="Qué medimos">${Object.entries(MAG).map(([k,m])=>`<li>${sv(EF_ICO[k],19,1.9)}${m.n}</li>`).join('')}</ul>
-    <p class="tv-p">Ozono, temperatura y ruido en la última hora, medidos por vecinos con sensores.${simuladas?' Incluye datos simulados.':''}</p>
+    <p class="tv-p">Ozono, temperatura y ruido en la última hora, medidos por vecinos con sensores; NO₂, SO₂ y CO, simulados.${simuladas?' Incluye datos simulados.':''}</p>
     <div class="tv-ctas"><a class="btn tv-cta" href="#mapa">${I.mapi} Ver el mapa</a><a class="tv-voluntario" href="#voluntariado">Hazte voluntario</a></div>
    </main>
    <div class="tv-explorar">
@@ -1073,7 +1211,7 @@ function vInicio(){
  <section class="tv-sec" id="parques" aria-labelledby="portada-parques"><div class="tv-in">
   <div class="tv-head rv">
    <h2 id="portada-parques">Los parques ahora, de mejor a peor</h2>
-   <p>Consulta la lectura más baja de ozono, temperatura y ruido de la última hora.</p>
+   <p>Consulta la lectura más baja de ozono, temperatura y ruido de la última hora, y los gases simulados (NO₂, SO₂ y CO).</p>
    <p class="tv-datos" role="status">${origen}</p>
   </div>
   <div class="pq-guia">
@@ -1089,7 +1227,7 @@ function vInicio(){
      </tr></thead>
      <tbody>${Object.entries(MAG).map(([clave,{n,u}])=>{
       const [medio,alto]=LIM[clave].map(valor=>(clave==='o3'?fmt(valor,clave):String(valor)).replace('.',','));
-      return `<tr><th scope="row">${n} <small>${u}</small></th><td>Menos de ${medio}</td><td>${medio} a menos de ${alto}</td><td>${alto} o más</td></tr>`;
+      return `<tr><th scope="row">${n} <small>${u}${MAG[clave].sim?' · simulado':''}</small></th><td>Menos de ${medio}</td><td>${medio} a menos de ${alto}</td><td>${alto} o más</td></tr>`;
      }).join('')}</tbody>
     </table>
     <a class="pq-todos" href="#colores">Más sobre los niveles y sus efectos</a>
@@ -1538,7 +1676,7 @@ function vComo(){
  return header('como-funciona')+`<main class="contenido-pagina wrap">
   <header class="contenido-cabecera">
    <h1>Sensores que se mueven por la ciudad</h1>
-   <p>Así llegan al mapa las mediciones de ozono, temperatura y ruido.</p>
+   <p>Así llegan al mapa las mediciones de ozono, temperatura y ruido. NO₂, SO₂ y CO son simulados: el nodo no los mide.</p>
    <nav class="contenido-accesos" aria-label="Accesos de esta página">
     <a class="btn" href="#mapa">${I.mapi} Ver el mapa</a>
     <a href="#valores">Guía de valores</a>
@@ -1908,7 +2046,7 @@ function vEditar(){
     </div>
     <fieldset class="panel-grupo">
      <legend>Magnitudes que mide</legend>
-     <div class="chips">${Object.keys(MAG).map(k=>`<button type="button" class="check" role="checkbox"
+     <div class="chips">${MAG_NODO.map(k=>`<button type="button" class="check" role="checkbox"
       aria-checked="${e.mags.includes(k)}" data-act="emag" data-arg="${k}"${S.e.mags?' aria-invalid="true" aria-describedby="e-mags"':''}>
       <span class="b" aria-hidden="true">${e.mags.includes(k)?I.check:''}</span>${MAG[k].n}</button>`).join('')}</div>
      ${err('mags')}
@@ -2116,6 +2254,7 @@ function vTrabajadores(){
  const filas=TRAB().map(t=>[
   `<b>${esc(t.n)}</b><p class="hint panel-apunte">${esc(t.e)}</p>`,
   panelDato(t.id),panelDato(t.emp),esc(t.serv),esc(t.alta),
+  panelAcciones(panelAccion('Dar de baja','bajaTrabajador',t.id,t.n,true)),
  ]);
  return pshell('panel-trabajadores',`
   ${panelTitulo('Trabajadores municipales','Gestiona las cuentas del personal que lleva sensores.')}
@@ -2147,7 +2286,7 @@ function vTrabajadores(){
    <button type="submit" class="btn"${enviando?' disabled':''}>${enviando?'Registrando…':'Dar de alta'}</button>
    ${enviando?'<span class="hint" role="status">Se está enviando el alta.</span>':''}
   </form>
-  ${panelTabla('Cuentas de trabajadores',['Trabajador','ID de cuenta','Nº empleado','Servicio','Alta'],filas,'Todavía no hay trabajadores registrados.')}`);
+  ${panelTabla('Cuentas de trabajadores',['Trabajador','ID de cuenta','Nº empleado','Servicio','Alta','Acciones'],filas,'Todavía no hay trabajadores registrados.')}`);
 }
 
 /* ---------- modales ---------- */
@@ -2324,6 +2463,19 @@ const vEmail=v=>/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v);
  * -------------------------------------------------------------- */
 const bytes=texto=>new TextEncoder().encode(texto).length;
 const A={
+<<<<<<< Updated upstream
+=======
+ /* --------------------------------------------------------------
+  * # effects: amplía, reduce o desplaza el tramo visible de la gráfica del historial y repinta.
+  * -------------------------------------------------------------- */
+ zoomSerie:a=>{const total=PANEL_SERIE?PANEL_SERIE.series[0].observados.length:0;if(!total)return;let{a:x,b:y}=ZOOM_SERIE;const vis=y-x+1,c=ZOOM_SERIE.sel??Math.round((x+y)/2);
+  if(a==='todo'){x=0;y=total-1}
+  else if(a==='mas'){const n=Math.max(4,Math.round(vis/2));x=Math.max(0,Math.min(total-n,c-Math.floor(n/2)));y=x+n-1}
+  else if(a==='menos'){const n=Math.min(total,vis*2);x=Math.max(0,Math.min(total-n,c-Math.floor(n/2)));y=x+n-1}
+  else{const d=Math.max(1,Math.round(vis/2))*(a==='izq'?-1:1);x=Math.max(0,Math.min(total-vis,x+d));y=x+vis-1}
+  ZOOM_SERIE.a=x;ZOOM_SERIE.b=y;render()},
+ demoClave:id=>{if(!URL_API){S.idClaveDemo=id;nav('clave-demo')}},
+>>>>>>> Stashed changes
  generarClave:()=>{S.f.tp1=claveAleatoria(S.f.te);delete S.e.tp1;render();document.getElementById('t-p1')?.focus()},
  copiarClave:()=>{const v=document.getElementById('t-p1')?.value||'';navigator.clipboard?.writeText(v).then(()=>toast('Contraseña copiada'),()=>toast('No se ha podido copiar: selecciónala y cópiala a mano'))},
  /* --------------------------------------------------------------
@@ -2595,6 +2747,16 @@ const A={
   *     -->
   *         retirarRegalo() --x
   * -------------------------------------------------------------- */
+ /* --------------------------------------------------------------
+  * # Baja definitiva de un trabajador (solo administración).
+  * # effects: abre la confirmación y, al aceptar, borra la cuenta mediante API o demostración.
+  * -   id: Text
+  *     -->
+  *         bajaTrabajador() --x
+  * -------------------------------------------------------------- */
+ bajaTrabajador:a=>{if(!S.user||S.user.r!=='admin')return;const t=TRAB().find(x=>x.id===a);if(!t)return;
+  S.modal={k:'confirm',t:`¿Dar de baja a ${t.n}?`,p:`Se borrará la cuenta ${esc(t.id)} (${esc(t.e)}): no podrá volver a entrar en la app y se cerrarán sus sesiones. Sus mediciones se conservan sin su nombre y los sensores de su servicio no cambian. <b>No se puede deshacer</b>; si vuelve, habrá que darlo de alta de nuevo.`,
+   ok:'Dar de baja',danger:true,fn:()=>{if(SRV('bajaTrabajador',{id:a}))return;STAFF=STAFF.filter(x=>x.id!==a);toast(`${t.n} (${t.id}) dado de baja`)}};render()},
  retirarRegalo:a=>{const g=GIFTS.find(x=>x.id===a);S.modal={k:'confirm',t:`¿Retirar «${g.n}»?`,p:'Dejará de verse en la app. Los canjes pendientes de este regalo se podrán seguir entregando.',ok:'Retirar',danger:true,fn:()=>{if(SRV('retirar',{id:a}))return;GIFTS=GIFTS.filter(x=>x.id!==a);toast('Regalo retirado del catálogo')}};render()},
  /* --------------------------------------------------------------
   * # effects: entrega el canje comprobado mediante API o demostración.
@@ -2799,8 +2961,8 @@ const up=v=>(v||'').trim().toUpperCase();
   if(!ok())return;S.canje=x;render();return}
 });
 /* Lo que necesita js/mapa-google.js */
-window.Respira={S,ZONAS,AVISOS,MAG,PERC,nivel,fmt,hace,esc,avOk,render,byZ,seleccionarZona,zonaCoincide,
- zonaMapa,actualizarZonas,actualizarPercepciones,urlApi:URL_API,/* --------------------------------------------------------------
+window.Respira={S,ZONAS,AVISOS,MAG,PERC,LIM,nivel,fmt,hace,esc,avOk,render,byZ,seleccionarZona,zonaCoincide,
+ zonaMapa,actualizarZonas,actualizarPercepciones,actualizarCalor,CALOR:calor,urlApi:URL_API,/* --------------------------------------------------------------
   * # effects: lee el inventario compartido.
   * +
   *         sens() --x

@@ -28,8 +28,11 @@
     <!-- Degradados de los iconos de cada magnitud (iguales en los dos modos) -->
     <color name="grad_o3_ini">#2F9599</color>
     <color name="grad_o3_fin">#0A6C74</color>
-    <color name="grad_temp_ini">#F0B53C</color>
-    <color name="grad_temp_fin">#E5533F</color>
-    <color name="grad_ruido_ini">#7C6FE0</color>
-    <color name="grad_ruido_fin">#4A3FB8</color>
+    <color name="grad_temp_ini">#EA6A3E</color>
+    <color name="grad_temp_fin">#C8442F</color>
+    <color name="grad_ruido_ini">#5A74C2</color>
+    <color name="grad_ruido_fin">#3A5296</color>
+    <!-- Gases simulados (NO₂, SO₂, CO) -->
+    <color name="grad_gas_ini">#8A7E72</color>
+    <color name="grad_gas_fin">#5C5249</color>
 </resources>

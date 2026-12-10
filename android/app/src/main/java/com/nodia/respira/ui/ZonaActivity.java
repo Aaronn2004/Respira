@@ -3,6 +3,7 @@ package com.nodia.respira.ui;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 
 import java.util.DoubleSummaryStatistics;
@@ -13,7 +14,6 @@ import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.button.MaterialButton;
-import com.nodia.respira.datos.DatosDemo;
 import com.nodia.respira.datos.Magnitud;
 import com.nodia.respira.datos.Nivel;
 import com.nodia.respira.datos.Reglas;
@@ -144,11 +144,11 @@ public class ZonaActivity extends AppCompatActivity {
 
         if (zona.esParque()) {
             boolean fav = repo.esFavorito(zona.id);
-            Ui.boton(c, fav ? "★ Guardado en Mis parques" : "☆ Guardar parque", fav ? Ui.BOTON_LLENO : Ui.BOTON_BORDE, v -> {
+            Ui.boton(c, fav ? "Guardado en Mis parques" : "Guardar parque", fav ? Ui.BOTON_LLENO : Ui.BOTON_BORDE, v -> {
                 repo.alternarFavorito(zona.id);
                 pintar();
             });
-            Ui.boton(c, "🔔 " + (repo.alerta(zona.id) == null ? "Crear alerta" : "Editar alerta"), Ui.BOTON_BORDE,
+            Ui.boton(c, (repo.alerta(zona.id) == null ? "Crear alerta" : "Editar alerta"), Ui.BOTON_BORDE,
                     v -> AlertaActivity.abrir(this, zona.id));
         }
 
@@ -191,7 +191,8 @@ public class ZonaActivity extends AppCompatActivity {
 
         String periodoElegido = dia ? "24h" : "7d";
         Serie serie;
-        if (repo.datosReales()) {
+        // Siempre del servidor (GET /zonas/{id}/serie, la misma que la web): sin conexión no se inventa una gráfica.
+        {
             final String clave = zona.id + ":" + magnitud.id + ":" + periodoElegido;
             if (!clave.equals(claveSerie)) {
                 claveSerie = clave;
@@ -216,9 +217,6 @@ public class ZonaActivity extends AppCompatActivity {
                 return;
             }
             serie = serieServidor;
-        } else {
-            serie = new Serie(DatosDemo.serie(zona, magnitud, periodoElegido), null);
-            Ui.nota(c, "Datos de demostración: no hay conexión con el servidor.");
         }
         if (java.util.Arrays.stream(serie.valores).allMatch(java.util.Objects::isNull)) {
             Ui.vacio(c, "Sin datos en este periodo", "Elige otra magnitud u otro periodo para consultar la evolución.", null, null);
@@ -227,8 +225,37 @@ public class ZonaActivity extends AppCompatActivity {
         LinearLayout card = Ui.tarjeta(c);
         GraficaView g = new GraficaView(this);
         g.mostrar(serie.valores, serie.aprox, serie.origen, magnitud, dia);
+        g.tiempos(serie.desdeMs, serie.pasoMs);
         if (serie.tieneSimulacion()) Ui.nota(card, "Trazo discontinuo: datos simulados.");
         card.addView(g);
+        // zoom: también con dos dedos sobre la gráfica; tocar o deslizar elige un punto exacto
+        LinearLayout zoom = new LinearLayout(this);
+        zoom.setOrientation(LinearLayout.HORIZONTAL);
+        card.addView(zoom);
+        String[][] botones = {{"+", "Ampliar la gráfica"}, {"−", "Reducir la gráfica"}, {"‹", "Ver antes"}, {"›", "Ver después"}, {"Todo", "Ver toda la gráfica"}};
+        com.google.android.material.button.MaterialButton[] bz = new com.google.android.material.button.MaterialButton[botones.length];
+        for (int k = 0; k < botones.length; k++) {
+            final int cual = k;
+            bz[k] = Ui.boton(zoom, botones[k][0], Ui.BOTON_BORDE, v -> {
+                if (cual == 0) g.ampliar(2); else if (cual == 1) g.ampliar(0.5);
+                else if (cual == 2) g.desplazar(-1); else if (cual == 3) g.desplazar(1); else g.verTodo();
+            });
+            bz[k].setContentDescription(botones[k][1]);
+            bz[k].setMinWidth(0);
+            bz[k].setMinimumWidth(0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, k == 4 ? 1.4f : 1f);
+            lp.setMarginEnd(k < botones.length - 1 ? Ui.dp(this, 6) : 0);
+            bz[k].setLayoutParams(lp);
+        }
+        Runnable estadoZoom = () -> {
+            bz[1].setEnabled(g.ampliada());
+            bz[2].setEnabled(g.ampliada());
+            bz[3].setEnabled(g.ampliada());
+            bz[4].setEnabled(g.ampliada());
+        };
+        g.alCambiar(estadoZoom);
+        estadoZoom.run();
+        Ui.nota(card, "Toca o desliza sobre la gráfica para ver la hora y el valor exactos de un punto. Pellizca o usa + y − para ampliar.");
 
         // mínimo, media y máximo: solo con lo medido (lo aproximado no cuenta)
         DoubleSummaryStatistics resumen = new DoubleSummaryStatistics();
@@ -250,7 +277,7 @@ public class ZonaActivity extends AppCompatActivity {
                 evento(ev, a, "En " + nv.nombre + " " + franja(a.desde, a.hasta), "Máximo ", nv);
             }
             for (Serie.Evento p : serie.picos) {
-                evento(ev, p, "Pico · " + hora(p.desde, true), "", magnitud.nivel(p.valor));
+                evento(ev, p, "Pico · " + (p.hasta > p.desde ? franja(p.desde, p.hasta) : hora(p.desde, true)), "", magnitud.nivel(p.valor));
             }
             for (Serie.Evento a : serie.avisos) {
                 evento(ev, a, "Aviso emitido · " + hora(a.desde, true), "", magnitud.nivel(a.valor));

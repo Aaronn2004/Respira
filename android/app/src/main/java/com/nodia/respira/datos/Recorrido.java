@@ -1,5 +1,8 @@
 package com.nodia.respira.datos;
 
+import java.util.ArrayList;
+import java.util.List;
+
 // # Estado del recorrido y del envío de mediciones del sensor que lleva esta cuenta.
 
 // Recorrido con sensor de hoy (uno a la vez).
@@ -22,6 +25,10 @@ public class Recorrido {
     public int rechazadas;
     public String ultima;            // hora de la última medición
     public long ultimaMs;
+    // Ruta de hoy: [lat, lng] de cada medición enviada. Solo se guarda en este móvil y nunca se publica.
+    public final List<double[]> ruta = new ArrayList<>();
+    static final int MAX_PUNTOS = 2000;
+    static final double PASO_MIN_M = 5;
 
     // --------------------------------------------------------------
     // + codigo: Text, inicio: Text
@@ -40,6 +47,22 @@ public class Recorrido {
     //       <--
     //   B
     // --------------------------------------------------------------
+    // --------------------------------------------------------------
+    // # Solo añade el punto si el móvil se ha movido al menos PASO_MIN_M desde el último.
+    // # ponytail: tope de MAX_PUNTOS (unas horas andando); si se llena, deja de alargarse.
+    // lat: R, lng: R --> anotar() --> B
+    // --------------------------------------------------------------
+    public boolean anotar(double lat, double lng) {
+        if (!Double.isFinite(lat) || !Double.isFinite(lng) || ruta.size() >= MAX_PUNTOS) return false;
+        if (!ruta.isEmpty()) {
+            double[] u = ruta.get(ruta.size() - 1);
+            double k = Math.cos(Math.toRadians(lat));
+            if (Math.hypot((lat - u[0]) * 111320, (lng - u[1]) * 111320 * k) < PASO_MIN_M) return false;
+        }
+        ruta.add(new double[]{lat, lng});
+        return true;
+    }
+
     public boolean enCurso() {
         return !TERMINADO.equals(estado);
     }

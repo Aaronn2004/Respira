@@ -47,6 +47,8 @@ public class Serie {
     public Double media;
     public Double maximo;
     public boolean conResumen;
+    public long desdeMs;     // inicio del primer tramo (para las horas de la gráfica)
+    public long pasoMs;      // duración de cada tramo
 
     // --------------------------------------------------------------
     // +

@@ -494,3 +494,18 @@
 .field-ancho{grid-column:1/-1}
 .clave-gen{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .clave-gen .input{flex:1 1 220px;min-width:0;font-family:var(--f-mono,ui-monospace,monospace);letter-spacing:.04em}
+
+/* Mapa de calor */
+.gm-calor{position:absolute;pointer-events:none}
+.mapa-calor-escala{display:inline-flex;align-items:center;gap:6px}
+.mapa-calor-escala i{display:inline-block;width:96px;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--lv-bajo),var(--lv-bajo) 15%,var(--lv-medio) 50%,var(--lv-alto) 85%,var(--lv-alto))}
+.gm-calor-info{font-family:var(--f-body);font-size:13px;line-height:1.45;color:#12282B;display:grid;gap:2px;min-width:180px}
+.gm-calor-info strong{font-family:var(--f-display);font-size:14px}
+.gm-calor-info span{color:#4A5F62;font-size:12px;margin-top:2px}
+
+/* Gases simulados (NO₂, SO₂, CO): mismo estilo que las magnitudes del nodo, en tonos grises */
+.efb-no2{background:linear-gradient(135deg,#8A7E72,#5C5249)}
+.efb-so2{background:linear-gradient(135deg,#9C8C4A,#6B5E2A)}
+.efb-co{background:linear-gradient(135deg,#6F7F8C,#44525E)}
+.efb-sim{margin:0;font-size:12.5px;line-height:1.45;color:var(--ink-3)}
+.efb-top h3 .badge,.gv-top h3 .badge{vertical-align:middle;margin-left:4px}

@@ -24,6 +24,10 @@
     o3: { decimales: 3, medio: 0.060, alto: 0.090, amplitud: 0.015 },
     temp: { decimales: 1, medio: 25, alto: 32, amplitud: 3 },
     ruido: { decimales: 1, medio: 55, alto: 65, amplitud: 7 },
+    // Gases simulados (el nodo no los mide): mismos cortes que Logica::LIMITES
+    no2: { decimales: 1, medio: 40, alto: 200, amplitud: 12 },
+    so2: { decimales: 1, medio: 125, alto: 350, amplitud: 1.5 },
+    co: { decimales: 2, medio: 4, alto: 10, amplitud: 0.15 },
   };
 
   /* --------------------------------------------------------------
@@ -158,14 +162,16 @@
       if (alertas.length) break;
     }
 
-    const candidatos = grupos.map(({ max, momento }, i) => ({ max, momento, i }))
+    // Picos = los tramos más altos de la gráfica (su media), igual que Logica::serie: lo que dice el
+    // historial se ve tal cual en la gráfica.
+    const candidatos = observados.map((max, i) => ({ max, i }))
       .filter(pico => pico.max !== null)
-      .sort((a, b) => redondear(b.max, modelo.decimales) - redondear(a.max, modelo.decimales));
+      .sort((a, b) => b.max - a.max);
     const picos = [];
     const indices = new Set();
-    for (const { max, momento, i } of candidatos) {
+    for (const { max, i } of candidatos) {
       if (indices.has(i - 1) || indices.has(i + 1)) continue;
-      picos.push({ momento, valor: redondear(max, modelo.decimales) });
+      picos.push({ momento: inicio + i * paso, hasta: inicio + (i + 1) * paso, valor: max });
       indices.add(i);
       if (picos.length === 3) break;
     }
@@ -228,7 +234,7 @@
     /* --------------------------------------------------------------
      * evento: Datos --> lectura() --> Datos
      * -------------------------------------------------------------- */
-    const lectura = evento => ({ ...evento, momento: Date.parse(evento.momento) });
+    const lectura = evento => ({ ...evento, momento: Date.parse(evento.momento), hasta: evento.hasta ? Date.parse(evento.hasta) : null });
     const alertas = (eventos.alertas ?? []).map(a => ({ ...a, desde: Date.parse(a.desde), hasta: Date.parse(a.hasta) }))
       .filter(a => Number.isFinite(a.desde) && Number.isFinite(a.hasta) && Number.isFinite(a.max));
     const picos = (eventos.picos ?? []).map(lectura).filter(p => Number.isFinite(p.momento) && Number.isFinite(p.valor));

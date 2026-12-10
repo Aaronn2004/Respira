@@ -533,6 +533,7 @@ public class ServicioEscuharBeacons extends Service {
         }
         ultimoContadorPorTipo.put(trama.getTipoMedicion(), trama.getContador());
         repo.anotarUltimoValor(medicion.getMagnitud(), medicion.getValor());
+        repo.anotarPunto(l.getLatitude(), l.getLongitude());   // ruta de hoy, solo en este móvil
         repo.estadoSensor(Recorrido.ACTIVO);
     }
 

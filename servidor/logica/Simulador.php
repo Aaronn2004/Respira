@@ -36,7 +36,7 @@ class Simulador extends Base {
     const PASO_MS = 600000;                 // un dato cada 10 min por zona y magnitud
     const DIAS = 30;
     const CADA_MS = 300000;                 // con el historial completo, como mucho una pasada cada 5 min
-    const VERSION_MAPA = 2;
+    const VERSION_MAPA = 3;                 // 3: añade los gases simulados (NO₂, SO₂, CO)
     const ATRAS_DIAS = 5;                   // días de historial que se rellenan por petición
     const SIN_DATOS = ['oeste', 'marenys'];
     const RETRASO = ['estacion' => 3 * 3600000, 'ermita' => 3 * 3600000];
@@ -115,6 +115,9 @@ class Simulador extends Base {
             return round($v, 1);
         }
         // ruido: horas punta, noche tranquila y algún pico (obras, tráfico, fiestas)
+        if ($mag === 'no2' || $mag === 'so2' || $mag === 'co') {
+            return self::gas($z, $mag, $h, (int) $l->format('N') >= 6, $ruido01);
+        }
         $base = $parque ? 46.0 : ($id === 'centro' ? 59.0 : 54.0);
         $v = $base + 8 * self::campana($h, 8.5, 1.2) + 7 * self::campana($h, 19.5, 1.5)
             + 4 * self::campana($h, 13.5, 2.0) - 9 * self::campana($h, 3.5, 2.2) + $ruido01 * 5;
@@ -133,6 +136,30 @@ class Simulador extends Base {
     //     <--
     //     B
     // --------------------------------------------------------------
+    // --------------------------------------------------------------
+    // # Gases simulados con valores creíbles para Gandia (GAS-02):
+    // # NO₂ de pocos µg/m³ a decenas, con picos de tráfico (8–9 h y 19–21 h) y menos el fin de semana;
+    // # SO₂ muy bajo y estable; CO en décimas de mg/m³. Más en barrios que en playas y parques.
+    // z: Registro, mag: Text, h: R, finde: B, ruido01: R --> gas() --> R
+    // --------------------------------------------------------------
+    public static function gas(array $z, string $mag, float $h, bool $finde, float $ruido01): float {
+        $tipo = $z['tipo'];
+        $trafico = self::campana($h, 8.5, 1.1) + 0.9 * self::campana($h, 20.0, 1.4) + 0.25 * self::campana($h, 13.5, 2.0);
+        $semana = $finde ? 0.65 : 1.0;
+        if ($mag === 'no2') {
+            $base = $tipo === 'barrio' ? 18.0 : ($tipo === 'playa' ? 7.0 : 10.0);
+            $v = ($base + 30.0 * $trafico * $semana) * (1 + $ruido01 * 0.25);
+            return round(max(2.0, $v), 1);
+        }
+        if ($mag === 'so2') {
+            $v = ($tipo === 'playa' ? 4.0 : 3.0) + 1.5 * $trafico + $ruido01 * 1.2;
+            return round(max(1.0, $v), 1);
+        }
+        $base = $tipo === 'barrio' ? 0.30 : ($tipo === 'playa' ? 0.16 : 0.20);
+        $v = ($base + 0.45 * $trafico * $semana) * (1 + $ruido01 * 0.3);
+        return round(max(0.05, $v), 2);
+    }
+
     public static function hueco(array $z, int $ms): bool {
         $l = new DateTime('@' . intdiv($ms, 1000));
         $l->setTimezone(new DateTimeZone(self::ZONA_HORARIA));
@@ -223,40 +250,44 @@ class Simulador extends Base {
             }
             $hasta = $ahora - (self::RETRASO[$z['id']] ?? 0);
             $tope = $ahora - self::DIAS * self::DIA_MS;
-            $ult = $this->valor("SELECT MAX(fecha_medicion) FROM {$this->p}medicion WHERE zona_id = ? AND tipo = 'o3' AND origen = 'simulado'", [$z['id']]);
-            $pri = $this->valor("SELECT MIN(fecha_medicion) FROM {$this->p}medicion WHERE zona_id = ? AND tipo = 'o3' AND origen = 'simulado'", [$z['id']]);
-            // tramos que faltan: [desde, hasta] hacia delante y, si falta historial, hacia atrás
-            $tramos = [];
-            if (!$ult) {
-                $tramos[] = [max($tope, $hasta - self::ATRAS_DIAS * self::DIA_MS), $hasta];
-            } else {
-                $tramos[] = [self::msDeFechaBD($ult) + 1, $hasta];
-                $priMs = self::msDeFechaBD($pri);
-                if ($priMs - self::PASO_MS > $tope) {
-                    $tramos[] = [max($tope, $priMs - self::ATRAS_DIAS * self::DIA_MS), $priMs - 1];
-                }
-            }
-            $filas = [];
-            foreach ($tramos as [$desde, $fin]) {
-                for ($t = (int) (ceil($desde / self::PASO_MS) * self::PASO_MS); $t <= $fin; $t += self::PASO_MS) {
-                    if (self::hueco($z, $t)) {
-                        continue;
-                    }
-                    $k = intdiv($t, self::PASO_MS);
-                    foreach (['o3', 'temp', 'ruido'] as $m) {
-                        $lista = $m === 'ruido' ? $ruido : $nodos;
-                        $nodo = $lista[$k % count($lista)];
-                        $lat = (float) $z['etiqueta_lat'] + (self::azar("la|$k|{$z['id']}") - 0.5) * 0.0006;
-                        $lng = (float) $z['etiqueta_lng'] + (self::azar("ln|$k|{$z['id']}") - 0.5) * 0.0006;
-                        $f = self::fechaBD($t);
-                        $filas[] = [$nodo, $m, self::medida($z, $m, $t), $f, round($lat, 6), round($lng, 6), $z['id']];
+            // Sensores y gases se rellenan por separado: así una BD que ya tenía el
+            // historial de o3/temp/ruido recibe también el de los gases.
+            foreach ([['o3', 'temp', 'ruido'], ['no2', 'so2', 'co']] as $grupo) {
+                $ult = $this->valor("SELECT MAX(fecha_medicion) FROM {$this->p}medicion WHERE zona_id = ? AND tipo = ? AND origen = 'simulado'", [$z['id'], $grupo[0]]);
+                $pri = $this->valor("SELECT MIN(fecha_medicion) FROM {$this->p}medicion WHERE zona_id = ? AND tipo = ? AND origen = 'simulado'", [$z['id'], $grupo[0]]);
+                // tramos que faltan: [desde, hasta] hacia delante y, si falta historial, hacia atrás
+                $tramos = [];
+                if (!$ult) {
+                    $tramos[] = [max($tope, $hasta - self::ATRAS_DIAS * self::DIA_MS), $hasta];
+                } else {
+                    $tramos[] = [self::msDeFechaBD($ult) + 1, $hasta];
+                    $priMs = self::msDeFechaBD($pri);
+                    if ($priMs - self::PASO_MS > $tope) {
+                        $tramos[] = [max($tope, $priMs - self::ATRAS_DIAS * self::DIA_MS), $priMs - 1];
                     }
                 }
+                $filas = [];
+                foreach ($tramos as [$desde, $fin]) {
+                    for ($t = (int) (ceil($desde / self::PASO_MS) * self::PASO_MS); $t <= $fin; $t += self::PASO_MS) {
+                        if (self::hueco($z, $t)) {
+                            continue;
+                        }
+                        $k = intdiv($t, self::PASO_MS);
+                        foreach ($grupo as $m) {
+                            $lista = $m === 'ruido' ? $ruido : $nodos;
+                            $nodo = $lista[$k % count($lista)];
+                            $lat = (float) $z['etiqueta_lat'] + (self::azar("la|$k|{$z['id']}") - 0.5) * 0.0006;
+                            $lng = (float) $z['etiqueta_lng'] + (self::azar("ln|$k|{$z['id']}") - 0.5) * 0.0006;
+                            $f = self::fechaBD($t);
+                            $filas[] = [$nodo, $m, self::medida($z, $m, $t), $f, round($lat, 6), round($lng, 6), $z['id']];
+                        }
+                    }
+                }
+                if ((count($tramos) > 1 && $tramos[1][0] > $tope) || (!$ult && $tramos[0][0] > $tope)) {
+                    $completo = false;      // aún falta historial: la próxima petición sigue
+                }
+                $total += $this->insertar($filas);
             }
-            if ((count($tramos) > 1 && $tramos[1][0] > $tope) || (!$ult && $tramos[0][0] > $tope)) {
-                $completo = false;      // aún falta historial: la próxima petición sigue
-            }
-            $total += $this->insertar($filas);
         }
         return [$total, $completo];
     }

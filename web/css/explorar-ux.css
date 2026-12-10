@@ -91,3 +91,17 @@ main:not(.tv-main) h1[tabindex="-1"]:focus{outline:none}
  .mapa-saltar{grid-column:2;grid-row:1;padding-inline:10px}
 }
 @media(max-width:400px){.mapa-saltar span{display:none}}
+
+/* Gráfica del historial: punto elegido y zoom */
+.serie-zoom{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.serie-dibujo{position:relative;touch-action:pan-y;cursor:crosshair;border-radius:5px}
+.serie-dibujo:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+.serie-cursor{position:absolute;top:0;height:var(--alto-grafica);width:0;pointer-events:none}
+.serie-cursor i{position:absolute;top:0;bottom:0;left:-1px;border-left:2px solid var(--ink-2);opacity:.55}
+.serie-cursor b{position:absolute;left:-7px;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:var(--primary);box-shadow:0 0 0 3px var(--surface)}
+.serie-cursor b.serie-b{background:var(--sim)}
+.serie-seleccion{position:absolute;top:0;height:var(--alto-grafica);background:color-mix(in srgb,var(--primary) 18%,transparent);border:1px dashed var(--primary);pointer-events:none}
+.serie-punto{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin:10px 0 4px;min-height:2.4em;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.serie-punto-hora{font-weight:700;flex-basis:100%;font-variant-numeric:tabular-nums}
+.serie-punto-fila{display:inline-flex;gap:6px;align-items:center;font-variant-numeric:tabular-nums}
+.serie-punto-fila small{color:var(--ink-3)}

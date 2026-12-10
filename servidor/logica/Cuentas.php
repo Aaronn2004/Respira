@@ -336,15 +336,27 @@ class Cuentas extends Base {
         if ($abierto) {
             throw new ConflictoException("Antes de borrar la cuenta, devuelve el sensor $abierto en un punto de reparto.");
         }
-        $this->transaccion(function () use ($u) {
+        $this->borrarUsuario($u['id']);
+    }
+
+    // --------------------------------------------------------------
+    // # Borra la cuenta y sus datos personales; las mediciones, préstamos y
+    // # canjes se conservan sin el vínculo con la persona.
+    // # effects: modifica la base de datos.
+    // - id: Text
+    //     -->
+    //         borrarUsuario() -->
+    // --------------------------------------------------------------
+    private function borrarUsuario(string $id): void {
+        $this->transaccion(function () use ($id) {
             // (SQLite no aplica ON DELETE si no se activan las FK: se hace a mano)
-            foreach (['alerta_emitida', 'alerta', 'favorito', 'token', 'percepcion_envio', 'percepcion', 'puntos_dia'] as $t) {
-                $this->ejecutar("DELETE FROM {$this->p}$t WHERE usuario_id = ?", [$u['id']]);
+            foreach (['alerta_emitida', 'alerta', 'favorito', 'token', 'percepcion_envio', 'percepcion', 'puntos_dia', 'empleado'] as $t) {
+                $this->ejecutar("DELETE FROM {$this->p}$t WHERE usuario_id = ?", [$id]);
             }
-            $this->ejecutar("UPDATE {$this->p}medicion SET portador_id = NULL WHERE portador_id = ?", [$u['id']]);
-            $this->ejecutar("UPDATE {$this->p}prestamo SET usuario_id = NULL WHERE usuario_id = ?", [$u['id']]);
-            $this->ejecutar("UPDATE {$this->p}canje SET usuario_id = NULL WHERE usuario_id = ?", [$u['id']]);
-            $this->ejecutar("DELETE FROM {$this->p}usuario WHERE id = ?", [$u['id']]);
+            $this->ejecutar("UPDATE {$this->p}medicion SET portador_id = NULL WHERE portador_id = ?", [$id]);
+            $this->ejecutar("UPDATE {$this->p}prestamo SET usuario_id = NULL WHERE usuario_id = ?", [$id]);
+            $this->ejecutar("UPDATE {$this->p}canje SET usuario_id = NULL WHERE usuario_id = ?", [$id]);
+            $this->ejecutar("DELETE FROM {$this->p}usuario WHERE id = ?", [$id]);
         });
     }
 
@@ -612,7 +624,28 @@ class Cuentas extends Base {
     }
 
     // --------------------------------------------------------------
+<<<<<<< Updated upstream
     // # Alta de un trabajador con contraseña inicial de cambio obligatorio.
+=======
+    // # Baja de un trabajador (solo administración). Es definitiva: se cierran
+    // # sus sesiones y enlaces y se borra su cuenta; sus mediciones se conservan
+    // # sin su nombre. Los sensores de servicio no cambian (van al servicio, no a la persona).
+    // # effects: modifica la base de datos.
+    // + quien: Registro | Ausente, id: Text
+    //     -->
+    //         bajaTrabajador() -->
+    // --------------------------------------------------------------
+    public function bajaTrabajador(?array $quien, string $id): void {
+        self::exigirRol($quien, ['admin']);
+        if (!$this->fila("SELECT id FROM {$this->p}usuario WHERE id = ? AND rol = 'trabajador'", [$id])) {
+            throw new NoEncontradoException("No existe ningún trabajador con el ID $id.");
+        }
+        $this->borrarUsuario($id);
+    }
+
+    // --------------------------------------------------------------
+    // # Alta de un trabajador activo; el cambio de contraseña inicial es voluntario.
+>>>>>>> Stashed changes
     // # effects: consulta y modifica la base de datos; consulta el reloj inyectado.
     // + quien: Registro | Ausente, nombre: Text, email: Text, numEmpleado: Text, servicio: Text, clave: Text, ayuntamiento: Text | Ausente
     //     -->

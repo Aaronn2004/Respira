@@ -77,7 +77,10 @@
   contenedor.id = 'gmap';
 
   let estado = clave && !/pon_aqui/i.test(clave) ? 'pendiente' : 'sin-clave';
-  let mapa, ambito, timer, Etiqueta;
+  let mapa, ambito, timer, Etiqueta, CapaCalor, capaCalor, info;
+  const RADIO_M = 22;   // radio de cada círculo del mapa de calor
+  // Vista inicial: Gandia ciudad, el Grau y la playa (no solo la costa)
+  const VISTA_GANDIA = { north: 39.012, south: 38.952, west: -0.205, east: -0.148 };
   let ultimaFirma, ultimaSeleccion, ultimoAviso, estiloMapa;
   const etiquetasZonas = new Map();
   const contornos = new Map();
@@ -127,7 +130,9 @@
    * encuadrar()
    * -------------------------------------------------------------- */
   function encuadrar() {
-    mapa.fitBounds(ambito, { top: 36, bottom: 36, left: 32, right: 32 });
+    const vista = new google.maps.LatLngBounds(VISTA_GANDIA);
+    if (ambito) vista.union(ambito);
+    mapa.fitBounds(vista, { top: 24, bottom: 24, left: 24, right: 24 });
   }
 
   /* --------------------------------------------------------------
@@ -151,16 +156,18 @@
       center: { lat: 39.002, lng: -0.165 },
       zoom: 14,
       isFractionalZoomEnabled: true,
-      gestureHandling: 'cooperative',
+      // Con ratón: arrastrar y la rueda mueven y acercan sin pulsar Ctrl.
+      // En pantallas táctiles se mueve con dos dedos, para que un dedo siga bajando la página.
+      gestureHandling: window.matchMedia('(pointer: fine)').matches ? 'greedy' : 'cooperative',
+      minZoom: 3,
+      maxZoom: 20,
       clickableIcons: false,
       streetViewControl: false,
       mapTypeControl: window.innerWidth >= 700,
       mapTypeControlOptions: { position: google.maps.ControlPosition.TOP_RIGHT },
       fullscreenControl: window.innerWidth >= 700,
       zoomControl: true,
-      restriction: {
-        latLngBounds: { north: 39.026, south: 38.981, west: -0.187, east: -0.139 },
-      },
+      // Sin límite: se puede alejar y mover por todo el mapa; el botón ⟲ vuelve a Gandia.
     };
     if (mapId) opciones.mapId = mapId;
     else {
@@ -172,9 +179,19 @@
     mapa.addListener('maptypeid_changed', actualizarCallejero);
 
     mapa.data.addListener('click', ({ feature }) => R().seleccionarZona(feature.getId()));
-    mapa.addListener('click', () => {
+    info = new google.maps.InfoWindow();
+    mapa.addListener('click', e => {
+      const celda = capaCalor && capaCalor.visible ? celdaCerca(e.latLng) : null;
+      if (celda) {
+        info.setContent(textoCelda(celda));
+        info.setPosition({ lat: celda.lat, lng: celda.lng });
+        info.open({ map: mapa });
+        return;
+      }
+      info.close();
       if (R().S.sel) R().seleccionarZona(null);
     });
+    mapa.addListener('idle', () => capaCalor && capaCalor.pintar());
 
     Etiqueta = class extends google.maps.OverlayView {
       /* --------------------------------------------------------------
@@ -216,6 +233,63 @@
       onRemove() { this.el.remove(); }
     };
 
+    CapaCalor = class extends google.maps.OverlayView {
+      /* --------------------------------------------------------------
+       * # effects: crea el lienzo del mapa de calor.
+       *         constructor() -->
+       * -------------------------------------------------------------- */
+      constructor() {
+        super();
+        this.c = document.createElement('canvas');
+        this.c.className = 'gm-calor';
+        this.c.setAttribute('aria-hidden', 'true');
+        this.visible = true;
+      }
+      onAdd() { this.getPanes().overlayLayer.append(this.c); }
+      onRemove() { this.c.remove(); }
+      draw() { this.pintar(); }
+      /* --------------------------------------------------------------
+       * # Cada celda es un círculo de RADIO_M metros con degradado,
+       * # coloreado según su valor (verde Bajo, ámbar Medio, rojo Alto).
+       * # effects: dibuja en el lienzo según la vista y la magnitud.
+       *         pintar() -->
+       * -------------------------------------------------------------- */
+      pintar() {
+        const pr = this.getProjection(), b = mapa.getBounds();
+        if (!pr || !b) return;
+        const w = contenedor.clientWidth, h = contenedor.clientHeight, dpr = window.devicePixelRatio || 1;
+        const ne = pr.fromLatLngToDivPixel(b.getNorthEast()), sw = pr.fromLatLngToDivPixel(b.getSouthWest());
+        const x0 = sw.x, y0 = ne.y;
+        Object.assign(this.c.style, { left: x0 + 'px', top: y0 + 'px', width: w + 'px', height: h + 'px' });
+        this.c.width = Math.round(w * dpr);
+        this.c.height = Math.round(h * dpr);
+        const ctx = this.c.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        if (!this.visible) return;
+        const mag = R().S.mag;
+        const mpp = 156543.03392 * Math.cos(mapa.getCenter().lat() * Math.PI / 180) / Math.pow(2, mapa.getZoom());
+        const r = Math.max(3, RADIO_M / mpp);
+        for (const celda of R().CALOR().celdas) {
+          const col = colorCelda(celda, mag);
+          if (!col) continue;
+          const p = pr.fromLatLngToDivPixel(new google.maps.LatLng(celda.lat, celda.lng));
+          const x = p.x - x0, y = p.y - y0;
+          if (x < -r || y < -r || x > w + r || y > h + r) continue;
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, `rgba(${col},.72)`);
+          g.addColorStop(.6, `rgba(${col},.5)`);
+          g.addColorStop(1, `rgba(${col},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    };
+    capaCalor = new CapaCalor();
+    capaCalor.setMap(mapa);
+
     for (const zona of R().ZONAS) {
       const boton = document.createElement('button');
       boton.type = 'button';
@@ -255,7 +329,9 @@
    * -------------------------------------------------------------- */
   function dibujarZonas(enMapa) {
     const { S, ZONAS, zonaMapa, esc, zonaCoincide } = R();
-    const visibles = new Set(enMapa ? ZONAS.filter(zonaCoincide).map(z => z.id) : []);
+    const conCalor = enMapa && R().CALOR().celdas.length > 0;
+    // Con mapa de calor las zonas no se pintan; solo se marca la que se elige en la lista
+    const visibles = new Set(!enMapa ? [] : conCalor ? (S.sel ? [S.sel] : []) : ZONAS.filter(zonaCoincide).map(z => z.id));
     mapa.data.setStyle(feature => {
       const id = feature.getId();
       const z = R().byZ(id);
@@ -268,7 +344,7 @@
         strokeOpacity: seleccionada ? 1 : estado === 'antiguo' || estado === 'estimado' ? .65 : .92,
         strokeWeight: seleccionada ? 4 : 2,
         fillColor: color,
-        fillOpacity: seleccionada ? .55 : nivel === 'none' || estado === 'estimado' ? .17 : .32,
+        fillOpacity: conCalor ? 0 : seleccionada ? .55 : nivel === 'none' || estado === 'estimado' ? .17 : .32,
         zIndex: seleccionada ? 2 : 1,
       };
     });
@@ -322,11 +398,14 @@
     const comunidad = S.layer === 'comunidad';
     const visibles = comunidad ? AVISOS.filter(avOk).map(a => a.id + ':' + a.momento + ':' + a.tipo + ':' + a.niv) : [];
     const firma = [S.layer, S.mag, S.q, S.sel, S.avt, S.avf, S.avSel, document.documentElement.dataset.tema,
-      window.RespiraDatos?.version, ...visibles].join('|');
+      window.RespiraDatos?.version, R().CALOR().version, ...visibles].join('|');
     if (firma !== ultimaFirma) {
       ultimaFirma = firma;
       dibujarZonas(!comunidad);
       dibujarAvisos(comunidad);
+      capaCalor.visible = !comunidad;
+      if (comunidad) info.close();
+      capaCalor.pintar();
     }
     if (!comunidad && S.sel && S.sel !== ultimaSeleccion) {
       mapa.panTo(posicion(byZ(S.sel).ancla));
@@ -337,6 +416,64 @@
     }
     ultimaSeleccion = S.sel;
     ultimoAviso = S.avSel;
+  }
+
+  /* --------------------------------------------------------------
+   * # Posición en la escala de color: 0 = verde, 1 = ámbar, 2 = rojo.
+   * # «General» es la media de las tres magnitudes.
+   * celda: Datos, mag: Text --> posEscala() --> R | Ausente
+   * -------------------------------------------------------------- */
+  function posEscala(celda, mag) {
+    const { LIM } = R();
+    const pos = m => {
+      const v = celda[m];
+      if (v == null) return null;
+      const [lo, hi] = LIM[m];
+      const lim01 = x => Math.max(0, Math.min(1, x));
+      // Bajo: 0–0,35 (verde) · Medio: 0,7–1,3 (ámbar) · Alto: 1,6–2 (rojo)
+      return v < lo ? 0.35 * lim01((v - lo / 2) / (lo / 2))
+        : v < hi ? 0.7 + 0.6 * (v - lo) / (hi - lo)
+          : 1.6 + 0.4 * lim01((v - hi) / (hi - lo));
+    };
+    if (mag !== 'gen') return pos(mag);
+    const ps = ['o3', 'temp', 'ruido'].map(pos).filter(p => p != null);
+    return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null;
+  }
+  const hexRgb = h => { const n = parseInt(h.replace('#', ''), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  /* --------------------------------------------------------------
+   * # effects: lee la paleta del tema.
+   * celda: Datos, mag: Text --> colorCelda() --> Text | Ausente
+   * -------------------------------------------------------------- */
+  function colorCelda(celda, mag) {
+    const t = posEscala(celda, mag);
+    if (t == null) return null;
+    const [a, b, f] = t <= 1 ? ['--lv-bajo', '--lv-medio', t] : ['--lv-medio', '--lv-alto', t - 1];
+    const ca = hexRgb(css(a)), cb = hexRgb(css(b));
+    return ca.map((v, i) => Math.round(v + (cb[i] - v) * f)).join(',');
+  }
+  /* --------------------------------------------------------------
+   * # La celda más cercana al punto tocado, si está dentro de su círculo.
+   * latLng: LatLng --> celdaCerca() --> Datos | Ausente
+   * -------------------------------------------------------------- */
+  function celdaCerca(latLng) {
+    const lat = latLng.lat(), lng = latLng.lng(), k = Math.cos(lat * Math.PI / 180);
+    let mejor = null, dMin = RADIO_M * 1.3;
+    for (const c of R().CALOR().celdas) {
+      const d = Math.hypot((c.lat - lat) * 111320, (c.lng - lng) * 111320 * k);
+      if (d < dMin && posEscala(c, R().S.mag) != null) { dMin = d; mejor = c; }
+    }
+    return mejor;
+  }
+  /* --------------------------------------------------------------
+   * celda: Datos --> textoCelda() --> Html
+   * -------------------------------------------------------------- */
+  function textoCelda(celda) {
+    const { MAG, nivel, fmt, esc } = R();
+    const NIV = { bajo: 'Bajo', medio: 'Medio', alto: 'Alto', none: 'Sin datos' };
+    const filas = Object.keys(MAG).filter(m => celda[m] != null)
+      .map(m => `<div><b>${esc(MAG[m].n)}</b> ${fmt(celda[m], m)} ${esc(MAG[m].u)} · ${NIV[nivel(m, celda[m])]}</div>`).join('');
+    return `<div class="gm-calor-info"><strong>Media de ${R().CALOR().horas} h</strong>${filas}
+      <span>Zona de unos ${RADIO_M} m · ${celda.n} mediciones${R().CALOR().simulado ? ' · incluye simuladas' : ''}</span></div>`;
   }
 
   window.RespiraMapa = {

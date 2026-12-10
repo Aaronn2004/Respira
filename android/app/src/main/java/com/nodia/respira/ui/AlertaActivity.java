@@ -114,7 +114,8 @@ public class AlertaActivity extends AppCompatActivity {
         ChipGroup chips = new ChipGroup(this);
         chips.setSingleSelection(true);
         chips.setSelectionRequired(true);
-        for (Magnitud m : Magnitud.values()) {
+        // Sin alertas para los gases simulados (GAS-01): no son mediciones
+        for (Magnitud m : Magnitud.delNodo()) {
             Chip chip = new Chip(this, null, com.google.android.material.R.attr.chipStyle);
             chip.setText(m.nombre);
             chip.setCheckable(true);

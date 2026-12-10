@@ -90,3 +90,14 @@ Como técnico municipal, quiero verificar que la carcasa resiste golpes y lluvia
 - Niveles propuestos para los gases (confirmar con el product owner): NO₂ Medio desde 40 µg/m³ y Alto desde 200 µg/m³; SO₂ Medio desde 125 µg/m³ y Alto desde 350 µg/m³; CO Medio desde 4 mg/m³ y Alto desde 10 mg/m³.
 - El sensor de O₃ también reacciona al NO₂ (sensibilidad cruzada): por eso SEN-01 exige comparar con la estación oficial antes de mostrar «Real».
 - Añadir gases obliga a ampliar las magnitudes fijas (`o3`, `temp`, `ruido`) en la base de datos, el simulador, la web y la app.
+
+## Estado de la ampliación de gases (08/12/2026)
+
+Hecho GAS-01 a GAS-04 en servidor, web y app (sin commit en `feature/contrasena-segura`):
+
+- Servidor: `Logica::GASES` (no2, so2, co) en `/zonas`, `/zonas/{id}/serie` y `/mapa-calor`; `Simulador::gas()` con valores para Gandia (picos de tráfico, menos el fin de semana, más en barrios); un nodo real no puede enviarlos; sin alertas ni puntos. Para Plesk: `servidor/bd/actualizar_gases.sql`.
+- Web: selector del mapa, lista, ficha, historial y comparación, mapa de calor, guía de valores, «Qué significa cada color», efectos en la salud y portada. Siempre con la etiqueta «Simulado».
+- App: `Magnitud.NO2/SO2/CO` (`simulada`), mapa y mapa de calor, ficha de zona y evolución, guía y efectos. Sin chip en Alertas ni en «Mi sensor».
+- Los gases no entran en el estado general de las zonas (solo cuenta lo que mide el nodo).
+
+Pendiente: GAS-05 (desactivar los gases desde la configuración) y confirmar los cortes con el product owner.

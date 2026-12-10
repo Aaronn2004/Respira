@@ -50,6 +50,7 @@ public final class Bloques {
     //   resultado: Z
     // --------------------------------------------------------------
     public static int icono(Magnitud m) {
+        if (m.simulada) return R.drawable.ic_gas;
         return m == Magnitud.O3 ? R.drawable.ic_ozono : m == Magnitud.TEMP ? R.drawable.ic_temperatura : R.drawable.ic_ruido;
     }
 
@@ -64,6 +65,7 @@ public final class Bloques {
     private static int[] degradado(Context c, Magnitud m) {
         if (m == Magnitud.O3) return new int[]{Ui.color(c, R.color.grad_o3_ini), Ui.color(c, R.color.grad_o3_fin)};
         if (m == Magnitud.TEMP) return new int[]{Ui.color(c, R.color.grad_temp_ini), Ui.color(c, R.color.grad_temp_fin)};
+        if (m.simulada) return new int[]{Ui.color(c, R.color.grad_gas_ini), Ui.color(c, R.color.grad_gas_fin)};
         return new int[]{Ui.color(c, R.color.grad_ruido_ini), Ui.color(c, R.color.grad_ruido_fin)};
     }
 
@@ -115,14 +117,14 @@ public final class Bloques {
         TextView t = new TextView(c);
         t.setText(titulo);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setTypeface(Ui.MEDIA);
         t.setTextColor(Ui.color(c, R.color.tinta));
         textos.addView(t);
         TextView s = new TextView(c);
         s.setText(sub);
         s.setTextSize(TypedValue.COMPLEX_UNIT_SP, subMono ? 12 : 13.5f);
         if (subMono) {
-            s.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            s.setTypeface(Typeface.MONOSPACE);
         }
         s.setTextColor(Ui.color(c, subMono ? R.color.tinta_3 : R.color.tinta_2));
         textos.addView(s);
@@ -197,7 +199,7 @@ public final class Bloques {
         TextView r = new TextView(c);
         r.setText(rango);
         r.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        r.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        r.setTypeface(Typeface.MONOSPACE);
         r.setTextColor(Ui.color(c, R.color.tinta));
         textos.addView(r);
         TextView t = new TextView(c);
@@ -255,7 +257,7 @@ public final class Bloques {
         TextView t = new TextView(c);
         t.setText(titulo);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setTypeface(Ui.MEDIA);
         t.setTextColor(Ui.color(c, R.color.tinta));
         textos.addView(t);
         TextView x = new TextView(c);
@@ -304,7 +306,7 @@ public final class Bloques {
         TextView v = new TextView(c);
         v.setText(paso.valor);
         v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        v.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        v.setTypeface(Ui.MEDIA);
         v.setTextColor(Ui.color(c, R.color.tinta));
         v.setMaxLines(1);
         valor.addView(v);
@@ -321,10 +323,9 @@ public final class Bloques {
         txt.setOrientation(LinearLayout.VERTICAL);
         txt.setPadding(Ui.dp(c, 10), 0, 0, 0);
         TextView g = new TextView(c);
-        g.setText(Salud.NOMBRE_PASO[paso.gravedad].toUpperCase());
-        g.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        g.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        g.setLetterSpacing(0.08f);
+        g.setText(Salud.NOMBRE_PASO[paso.gravedad]);
+        g.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        g.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         g.setTextColor(color);
         txt.addView(g);
         TextView ef = new TextView(c);
@@ -403,7 +404,7 @@ public final class Bloques {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setTypeface(Ui.MEDIA);
         t.setTextColor(Ui.color(c, R.color.tinta));
         fila.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
     }
@@ -448,7 +449,7 @@ public final class Bloques {
         TextView t = new TextView(c);
         t.setText(titulo);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setTypeface(Ui.MEDIA);
         t.setTextColor(Ui.color(c, R.color.tinta));
         textos.addView(t);
         TextView s = new TextView(c);

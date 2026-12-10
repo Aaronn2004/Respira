@@ -6,7 +6,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
-import android.view.animation.OvershootInterpolator;
+import android.view.animation.DecelerateInterpolator;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -48,16 +48,16 @@ public class SplashActivity extends AppCompatActivity {
         View nombre = findViewById(R.id.nombre);
         View nodia = findViewById(R.id.nodia);
 
-        simbolo.setScaleX(0.4f);
-        simbolo.setScaleY(0.4f);
-        simbolo.setRotation(-120);
+        simbolo.setScaleX(0.9f);
+        simbolo.setScaleY(0.9f);
         simbolo.setAlpha(0);
-        simbolo.animate().scaleX(1).scaleY(1).rotation(0).alpha(1)
-                .setDuration(900).setInterpolator(new OvershootInterpolator(1.4f)).start();
+        simbolo.animate().scaleX(1).scaleY(1).alpha(1)
+                .setDuration(600).setInterpolator(new DecelerateInterpolator()).start();
 
-        nombre.setTranslationX(-60);
+        nombre.setTranslationY(Ui.dp(this, 8));
         nombre.setAlpha(0);
-        nombre.animate().translationX(0).alpha(1).setStartDelay(500).setDuration(700).start();
+        nombre.animate().translationY(0).alpha(1).setStartDelay(250).setDuration(500)
+                .setInterpolator(new DecelerateInterpolator()).start();
 
         nodia.animate().alpha(1).setStartDelay(1300).setDuration(700).start();
 

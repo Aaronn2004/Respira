@@ -35,7 +35,7 @@ import java.util.Map;
 // --------------------------------------------------------------
 public class PercepcionActivity extends AppCompatActivity {
 
-    private static final String EXTRA_LAT = "lat", EXTRA_LNG = "lng", EXTRA_ID = "id";
+    private static final String EXTRA_LAT = "lat", EXTRA_LNG = "lng", EXTRA_ID = "id", EXTRA_PRECISION = "precision";
 
     private String tipo = null;
     private int nivel = 0;
@@ -48,7 +48,13 @@ public class PercepcionActivity extends AppCompatActivity {
     //           abrir() --x
     // --------------------------------------------------------------
     public static void abrir(Context c, double lat, double lng) {
-        c.startActivity(new Intent(c, PercepcionActivity.class).putExtra(EXTRA_LAT, lat).putExtra(EXTRA_LNG, lng));
+        abrir(c, lat, lng, -1f);
+    }
+
+    // precisionM >= 0: es la posición GPS del móvil; -1: el centro del mapa
+    public static void abrir(Context c, double lat, double lng, float precisionM) {
+        c.startActivity(new Intent(c, PercepcionActivity.class).putExtra(EXTRA_LAT, lat).putExtra(EXTRA_LNG, lng)
+                .putExtra(EXTRA_PRECISION, precisionM));
     }
 
     // --------------------------------------------------------------
@@ -97,7 +103,9 @@ public class PercepcionActivity extends AppCompatActivity {
 
         LinearLayout c = Ui.pantalla(this, editando ? "Editar percepción" : "Nueva percepción");
         Ui.texto(c, "Lugar: " + lugar, 15, true, com.nodia.respira.R.color.tinta);
+        float precision = getIntent().getFloatExtra(EXTRA_PRECISION, -1f);
         Ui.nota(c, editando ? "El lugar no se cambia. Si te equivocaste de sitio, bórrala y publícala de nuevo."
+                : precision >= 0 ? "Es tu posición actual (precisión ± " + Math.round(precision) + " m). Se publica en este punto, sin tu nombre."
                 : "Es el centro del mapa. Si no es correcto, vuelve y mueve el mapa.");
 
         Ui.etiqueta(c, "¿Qué quieres contar?");

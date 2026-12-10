@@ -36,7 +36,9 @@ public class EfectosActivity extends AppCompatActivity {
         Ui.parrafo(c, "Cuanto más sube, más daño. Así afecta cada nivel.");
 
         for (Salud.Efecto e : Salud.EFECTOS) {
-            LinearLayout card = Bloques.tarjetaConCabecera(c, e.magnitud, e.nombre, e.lema, false);
+            LinearLayout card = Bloques.tarjetaConCabecera(c, e.magnitud,
+                    e.magnitud.simulada ? e.nombre + " · Simulado" : e.nombre, e.lema, false);
+            if (e.magnitud.simulada) Bloques.pequeno(card, Salud.AVISO_GAS, 8);
             LinearLayout pasos = new LinearLayout(this);
             pasos.setOrientation(LinearLayout.VERTICAL);
             pasos.setPadding(0, Ui.dp(this, 8), 0, 0);

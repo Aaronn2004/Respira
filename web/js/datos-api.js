@@ -137,6 +137,13 @@
      *         aplicar() --x
      * -------------------------------------------------------------- */
     aplicar: zonas => R().actualizarZonas(zonas) },
+    calor: { ruta: '/mapa-calor?horas=24', objeto: true, /* --------------------------------------------------------------
+     * # Medias por celda de unos 22 m; un servidor sin esta ruta deja el mapa por zonas.
+     * -   datos: Datos
+     *     -->
+     *         aplicar() --x
+     * -------------------------------------------------------------- */
+    aplicar: datos => R().actualizarCalor(datos) },
     percepciones: { ruta: '/percepciones', /* --------------------------------------------------------------
      * # effects: actualiza la fuente pública correspondiente en el estado compartido.
      * -   datos: [Datos]
@@ -204,7 +211,7 @@
     const fuente = fuentes[nombre];
     if (fuente.pendiente) return fuente.pendiente;
     fuente.pendiente = pedir(fuente.ruta, 'GET', undefined, true).then(datos => {
-      if (!Array.isArray(datos)) throw new Error('Respuesta no válida');
+      if (!(fuente.objeto ? datos && Array.isArray(datos.celdas) : Array.isArray(datos))) throw new Error('Respuesta no válida');
       fuente.aplicar(datos);
       fuente.actualizado = Date.now();
       fuente.error = false;
@@ -700,6 +707,7 @@
      *     -->
      *         trabajador() --x
      * -------------------------------------------------------------- */
+<<<<<<< Updated upstream
     /* --------------------------------------------------------------
      * # effects: cambia la contraseña con el enlace del correo de alta.
      * -   datos: Datos
@@ -719,6 +727,21 @@
       }
     },
 
+=======
+    async bajaTrabajador({ id }) {
+      try {
+        await pedir('/panel/trabajadores/' + encodeURIComponent(id), 'DELETE');
+        await cargarPanel(); R().render(); R().toast(`Trabajador ${id} dado de baja`);
+      } catch (e) { R().toast(e.message); }
+    },
+
+    /* --------------------------------------------------------------
+     * # effects: crea la cuenta por red y publica el enlace de activación.
+     * -   trabajador: Datos
+     *     -->
+     *         trabajador() --x
+     * -------------------------------------------------------------- */
+>>>>>>> Stashed changes
     async trabajador({ nombre, email, num_empleado, servicio, clave }) {
       const S = R().S;
       const usuario = S.user;

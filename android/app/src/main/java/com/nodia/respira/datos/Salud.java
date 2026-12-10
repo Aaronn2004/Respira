@@ -25,9 +25,9 @@ public final class Salud {
     //   Text
     // --------------------------------------------------------------
     public static String significado(Magnitud m, Nivel n) {
-        return n == Nivel.BAJO ? "Intervalo inferior de la escala de Respira."
-                : n == Nivel.MEDIO ? "Intervalo intermedio de la escala de Respira."
-                : "Intervalo superior de la escala de Respira.";
+        return n == Nivel.BAJO ? "Verde en el mapa"
+                : n == Nivel.MEDIO ? "Naranja en el mapa"
+                : "Rojo en el mapa";
     }
 
     // --------------------------------------------------------------
@@ -45,6 +45,14 @@ public final class Salud {
             case TEMP:
                 return "La escala es orientativa. El Ministerio de Sanidad usa máximas diarias "
                         + "y umbrales distintos por zona de meteosalud.";
+            case NO2:
+                return "Simulado. Referencia oficial (RD 102/2011): 200 µg/m³ en 1 h; la OMS (2021) recomienda 25 µg/m³ "
+                        + "en 24 h. " + AVISO_GAS;
+            case SO2:
+                return "Simulado. Referencia oficial (RD 102/2011): 350 µg/m³ en 1 h y 125 µg/m³ en 24 h. " + AVISO_GAS;
+            case CO:
+                return "Simulado. Referencia oficial (RD 102/2011): 10 mg/m³ en la media de 8 h; la OMS (2021) recomienda "
+                        + "4 mg/m³ en 24 h. " + AVISO_GAS;
             default:
                 return "La escala es orientativa. Para tráfico vial la OMS usa 53 dB Lden y 45 dB Lnight, "
                         + "indicadores de exposición a largo plazo.";
@@ -137,7 +145,32 @@ public final class Salud {
             new String[]{"Niños", "Mayores", "Personas con problemas de sueño o cardiovasculares"},
             "Reduce la exposición cuando puedas y busca zonas tranquilas.",
             "OMS Europa 2018 · Guías de ruido ambiental"),
+        // Gases simulados: referencias oficiales reales; los valores del mapa son de demostración
+        new Efecto(Magnitud.NO2, "Dióxido de nitrógeno (NO₂)", "Irrita las vías respiratorias; sale sobre todo del tráfico", new Paso[]{
+            new Paso(MOLESTA, "25 µg/m³", "24 h", "Guía de la OMS de 2021 para la exposición diaria."),
+            new Paso(DANA, "200 µg/m³", "1 h", "Valor límite horario para la protección de la salud."),
+            new Paso(PELIGRO, "400 µg/m³", "3 h", "Umbral de alerta a la población.")},
+            new String[]{"Niños", "Mayores", "Asma o EPOC"},
+            "En hora punta, camina por calles con menos tráfico.",
+            "RD 102/2011 · OMS 2021"),
+        new Efecto(Magnitud.SO2, "Dióxido de azufre (SO₂)", "Irrita ojos y garganta; sale de quemar combustibles con azufre, como el de los barcos", new Paso[]{
+            new Paso(MOLESTA, "40 µg/m³", "24 h", "Guía de la OMS de 2021 para la exposición diaria."),
+            new Paso(DANA, "350 µg/m³", "1 h", "Valor límite horario para la protección de la salud."),
+            new Paso(PELIGRO, "500 µg/m³", "3 h", "Umbral de alerta a la población.")},
+            new String[]{"Asma", "Niños", "Mayores"},
+            "Si notas irritación, aléjate de chimeneas y de los motores de los barcos.",
+            "RD 102/2011 · OMS 2021"),
+        new Efecto(Magnitud.CO, "Monóxido de carbono (CO)", "Reduce el oxígeno que llega a la sangre; sale de la combustión incompleta", new Paso[]{
+            new Paso(MOLESTA, "4 mg/m³", "24 h", "Guía de la OMS de 2021 para la exposición diaria."),
+            new Paso(DANA, "10 mg/m³", "8 h", "Valor límite para la protección de la salud."),
+            new Paso(PELIGRO, "Espacios cerrados", "", "Con braseros o calentadores mal ventilados puede ser mortal: ventila y llama al 112.")},
+            new String[]{"Enfermedades del corazón", "Embarazadas", "Mayores"},
+            "Al aire libre rara vez es un problema; revisa los aparatos de combustión de casa.",
+            "RD 102/2011 · OMS 2021"),
     };
+
+    public static final String AVISO_GAS = "Dato simulado: el nodo de Respira no mide este gas. Los datos oficiales "
+            + "están en la red valenciana de vigilancia de la calidad del aire.";
 
     public static final String AVISO = "Orientativo: no sustituye al médico. El mapa da medias de la última hora. "
             + "Si hay síntomas graves, llama al 112.";
