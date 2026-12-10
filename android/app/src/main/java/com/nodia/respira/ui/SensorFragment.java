@@ -23,6 +23,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+import com.nodia.respira.BuildConfig;
 import com.nodia.respira.ble.ServicioEscuharBeacons;
 import com.nodia.respira.datos.Magnitud;
 import com.nodia.respira.datos.Nivel;
@@ -67,6 +68,11 @@ public class SensorFragment extends Pestana {
     @Override
     protected void pintar(LinearLayout c) {
         Ui.titulo(c, "Mi sensor");
+        Recorrido r = repo.recorrido();
+        if ("campo".equals(BuildConfig.BUILD_TYPE) && (r == null || !r.enCurso())) {
+            Ui.boton(c, "Ensayo de campo", Ui.BOTON_BORDE,
+                    v -> startActivity(new Intent(requireContext(), CampoActivity.class)));
+        }
         Usuario u = repo.usuario();
         if (u == null) {
             Ui.necesitaSesion(c, requireActivity(), "Inicia sesión para llevar un sensor",
@@ -83,7 +89,6 @@ public class SensorFragment extends Pestana {
                 Ui.nota(c, "Devuelve el sensor antes del " + cuando + " en cualquier punto de reparto.");
             }
         }
-        Recorrido r = repo.recorrido();
         if (r != null && r.enCurso()) {
             pintarRecorrido(c, r);
         } else {

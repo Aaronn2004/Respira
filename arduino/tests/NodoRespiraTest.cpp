@@ -314,7 +314,35 @@ int main() {
     return adc(1.65f + 0.05f * seno(1000.0f, lecturasADC++));
   };
   loop();
-  comprobar(historial.empty(), "configuración de diagnóstico: los sensores no calibrados no publican");
+  if (Config::PERFIL == Config::Perfil::Campo) {
+    comprobar(historial.size() == 2 &&
+              historial[0].major >> 8 == TIPO_TEMPERATURA_CAMPO && historial[0].minor == 230 &&
+              historial[1].major >> 8 == TIPO_RMS_A_CAMPO && historial[1].minor >= 350 && historial[1].minor <= 357,
+              "campo: envía temperatura bruta y RMS en voltios, con códigos distintos de la API");
+    historial.clear();
+    suscriptorCampo = true;
+    mock::tiempoLecturaADC = 80;
+    loop();
+    comprobar(historial.size() == 1 && historial[0].major >> 8 == TIPO_TEMPERATURA_CAMPO &&
+              notificacionesCampo.size() == 2 && notificacionesCampo[0][0] == TIPO_TEMPERATURA_CAMPO &&
+              notificacionesCampo[1][0] == TIPO_VPP_CAMPO && notificacionesCampo[0][1] == notificacionesCampo[1][1] &&
+              ((notificacionesCampo[1][2] << 8) | notificacionesCampo[1][3]) >= 990 &&
+              ((notificacionesCampo[1][2] << 8) | notificacionesCampo[1][3]) <= 1010,
+              "campo: la cadencia inválida excluye RMS y conserva solo la amplitud observada por GATT");
+    mock::tiempoLecturaADC = 0;
+    suscriptorCampo = false;
+    historial.clear();
+    mock::analogico = [](int) { return 0; };
+    loop();
+    comprobar(historial.size() == 1 && historial[0].major >> 8 == TIPO_TEMPERATURA_CAMPO,
+              "campo: el RMS saturado se descarta sin perder temperatura");
+    historial.clear();
+    mock::temperaturaDHT = NAN;
+    loop();
+    comprobar(historial.empty(), "campo: un fallo DHT11 y un ADC inválido no emiten valores");
+  } else {
+    comprobar(historial.empty(), "configuración de diagnóstico: los sensores no calibrados no publican");
+  }
   if (Config::PERFIL == Config::Perfil::TemperaturaRuido) {
     constexpr int muestras = Config::RUIDO_MUESTRAS_VENTANA * (Config::RUIDO_VENTANAS + 1);
     comprobar(pinesRuido && lecturasADC == muestras, "montaje Sprint 03: solo se lee el ADC del KY-037");

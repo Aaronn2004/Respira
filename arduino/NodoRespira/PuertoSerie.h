@@ -34,7 +34,7 @@ public:
   // --------------------------------------------------------------
   template <typename T>
   void escribir( T mensaje ) {
-    Serial.print( mensaje );
+    if ( Serial ) Serial.print( mensaje );
   }
 
   // --------------------------------------------------------------
@@ -44,7 +44,7 @@ public:
   //         escribir() --x
   // --------------------------------------------------------------
   void escribir( float valor, int decimales ) {
-    Serial.print( valor, decimales );
+    if ( Serial ) Serial.print( valor, decimales );
   }
 };
 

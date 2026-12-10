@@ -11,6 +11,7 @@ import android.view.animation.OvershootInterpolator;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.nodia.respira.R;
+import com.nodia.respira.BuildConfig;
 import com.nodia.respira.datos.Repositorio;
 
 // ==============================================================
@@ -81,7 +82,8 @@ public class SplashActivity extends AppCompatActivity {
             return;
         }
         Repositorio repo = Repositorio.obtener(this);
-        Class<?> destino = !repo.onboardingVisto() ? OnboardingActivity.class
+        Class<?> destino = "campo".equals(BuildConfig.BUILD_TYPE) ? CampoActivity.class
+                : !repo.onboardingVisto() ? OnboardingActivity.class
                 : repo.haySesion() ? MainActivity.class : LoginActivity.class;
         startActivity(new Intent(this, destino));
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);

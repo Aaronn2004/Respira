@@ -19,6 +19,8 @@ private:
   const char * nombreEmisora;
   const uint16_t fabricanteID;
   const int8_t txPower; // dBm. Válidos en el nRF52840: -40,-20,-16,-12,-8,-4,0,2..8
+  BLEService servicioCampo { "e59f1400-29ae-45b7-84c6-2a54d3376ca2" };
+  BLECharacteristic datosCampo { "e59f1401-29ae-45b7-84c6-2a54d3376ca2" };
 
 public:
   // --------------------------------------------------------------
@@ -34,8 +36,15 @@ public:
   // # effects: inicializa Bluefruit y detiene la publicidad anterior.
   // +       encenderEmisora() -->
   // --------------------------------------------------------------
-  void encenderEmisora() {
-    Bluefruit.begin();
+  void encenderEmisora(bool campo) {
+    Bluefruit.begin(campo ? 2 : 1, 0);
+    if (campo) {
+      servicioCampo.begin();
+      datosCampo.setProperties(CHR_PROPS_NOTIFY);
+      datosCampo.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+      datosCampo.setFixedLen(4);
+      datosCampo.begin();
+    }
     // --------------------------------------------------------------
     // # effects: detiene la publicidad BLE si estaba activa.
     // +       detenerAnuncio() -->
@@ -62,6 +71,12 @@ public:
     return Bluefruit.Advertising.isRunning();
   }
 
+  void notificarCampo(uint16_t major, uint16_t minor) {
+    if (!datosCampo.notifyEnabled()) return;
+    uint8_t dato[] = { uint8_t(major >> 8), uint8_t(major), uint8_t(minor >> 8), uint8_t(minor) };
+    datosCampo.notify(dato, sizeof(dato));
+  }
+
   // --------------------------------------------------------------
   // # El anuncio continúa hasta detenerAnuncio(); el intervalo BLE se expresa en unidades de 0,625 ms.
   // # effects: configura y comienza la publicidad BLE.
@@ -69,7 +84,7 @@ public:
   //     -->
   //         emitirAnuncioIBeacon() -->
   // --------------------------------------------------------------
-  void emitirAnuncioIBeacon( uint8_t * uuid, uint16_t major, uint16_t minor, int8_t rssi ) {
+  void emitirAnuncioIBeacon( uint8_t * uuid, uint16_t major, uint16_t minor, int8_t rssi, bool campo ) {
     detenerAnuncio();
 
     Bluefruit.Advertising.clearData();
@@ -83,6 +98,10 @@ public:
     Bluefruit.ScanResponse.addName();
 
     Bluefruit.Advertising.setBeacon( elBeacon );
+    if (campo) {
+      notificarCampo(major, minor);
+      Bluefruit.Advertising.setType(BLE_GAP_ADV_TYPE_CONNECTABLE_SCANNABLE_UNDIRECTED);
+    }
     Bluefruit.Advertising.restartOnDisconnect( true );
     Bluefruit.Advertising.setInterval( 100, 100 ); // unidades de 0.625 ms
 

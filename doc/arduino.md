@@ -16,7 +16,7 @@ El binario del perfil 4 está en **diagnóstico**. Por USB entrega temperatura b
 
 ### Modos y perfiles
 
-Cada sensor tiene tres modos: `Desactivado` (no adquisición ni anuncio), `Diagnostico` (adquisición y salida USB, sin anuncios) y `Publicacion` (solo mediciones válidas y calibradas). `AJUSTE_O3` y `AJUSTE_RUIDO` son el visto bueno explícito tras validar la calibración. `RESPIRA_TEMP_OFFSET_C` habilita el modo `Publicacion` del DHT11 en los perfiles que lo incluyen. Los parámetros válidos y las lecturas dentro de rango siguen siendo obligatorios en publicación.
+Los modos de medición son `Desactivado`, `Diagnostico` (USB), `Publicacion` (lecturas válidas y calibradas) y `Campo` (datos experimentales para el móvil). `AJUSTE_O3` y `AJUSTE_RUIDO` son el visto bueno explícito tras validar la calibración. `RESPIRA_TEMP_OFFSET_C` habilita la publicación calibrada del DHT11 en los perfiles compatibles. El perfil 5 rechaza ese parámetro y utiliza la lectura bruta.
 
 | `RESPIRA_PERFIL` | Sensores activos por defecto | Pines de señal |
 |---|---|---|
@@ -25,6 +25,9 @@ Cada sensor tiene tres modos: `Desactivado` (no adquisición ni anuncio), `Diagn
 | 2 (ozono) | SPEC | 5, 28 |
 | 3 (ruido) | KY-037 | 28, con SPEC desconectado |
 | 4 (predeterminado) | DHT11 y KY-037 | 29 y 28, con SPEC desconectado |
+| 5 (ensayo de campo) | DHT11 bruto y KY-037 en voltios por BLE | 29 y 28, con SPEC desconectado |
+
+El procedimiento autónomo y la exportación de las lecturas experimentales están en el [ensayo de campo](sprint3/ensayo_campo_20261210.md).
 
 El perfil 0 presupone el conector del pin 4 soldado y los tres sensores físicamente montados. Los pines se cambian mediante las cuatro constantes/macros `RESPIRA_PIN_O3_VGAS`, `RESPIRA_PIN_O3_VREF`, `RESPIRA_PIN_DHT11` y `RESPIRA_PIN_RUIDO_AO`, con números de Arduino (P0.N en esta variante). Se comprueba en compilación que las señales activas no se solapan, los analógicos usan ADC y no se usan pines reservados, particularmente P0.02. Esto no sustituye comprobar qué conectores están físicamente soldados.
 
@@ -120,12 +123,14 @@ Seleccionar perfil 3 si solo el KY-037 está conectado a P0.28, perfil 4 para co
 
 Cada magnitud válida habilitada en Publicacion se anuncia 2 s. Si las tres son válidas se comparten contador, con unos 6 s de anuncios más adquisición. La app escucha el UUID del dispositivo prestado, añade ubicación y envía a `POST /mediciones`. Una magnitud desactivada, de diagnóstico o inválida no genera anuncio. Android y PHP conservan los tipos y unidades actuales; el servidor persiste lo recibido como real y genera simulaciones separadamente. Los gases adicionales de GAS-01 no se anuncian desde este firmware.
 
+El perfil 5 conserva el UUID y usa los tipos 14 (décimas de °C en bruto) y 15 (RMS ponderado A en pasos de 0,1 mV). Respira Campo también recibe ambos tipos por GATT y los guarda en el móvil. Si la cadencia invalida el RMS A, el enlace GATT puede transmitir el tipo 16 con la amplitud de voltaje observada en esa captura. La cola de la API conserva los tipos 11–13. [Ensayo de campo y exportación](sprint3/ensayo_campo_20261210.md).
+
 ## Pruebas y evidencias
 
 Pruebas automáticas reproducibles sin placa:
 
 ```bash
-for perfil in 4 0; do
+for perfil in 5 4 0; do
   g++ -std=c++17 -Ofast -Wall -Wextra -Werror -DRESPIRA_PERFIL="$perfil" \
     -I arduino/tests/mocks -I arduino/NodoRespira arduino/tests/NodoRespiraTest.cpp \
     -o /tmp/respira-nodo-test && /tmp/respira-nodo-test || break
@@ -133,7 +138,7 @@ done
 bash arduino/tests/probar-configuraciones.sh
 ```
 
-75 comprobaciones para el perfil 4 y 79 para el perfil 0. Incluyen conversiones, filtro A con tonos sintéticos, cadencia, saturación, rechazo de errores, modos y contrato iBeacon. Las 16 comprobaciones de configuración cubren los cinco perfiles, pines alternativos y rechazo de conflictos. Se incluye `-Ofast` porque es la opción del núcleo Adafruit; el sketch conserva el tratamiento de NaN e infinito para validar las lecturas.
+74 comprobaciones para el perfil 5, 75 para el perfil 4 y 79 para el perfil 0. Incluyen conversiones, filtro A con tonos sintéticos, cadencia, saturación, rechazo de errores, modos y contrato iBeacon. Las 19 comprobaciones de configuración cubren los seis perfiles, pines alternativos y rechazo de conflictos. Se incluye `-Ofast` porque es la opción del núcleo Adafruit; el sketch conserva el tratamiento de NaN e infinito para validar las lecturas.
 
 En los ensayos físicos se registran el perfil del firmware, las conexiones, las lecturas, los fallos y la fecha. La validación de la temperatura en Android y la API se detalla más abajo. El firmware anterior de Sprint 0, inspeccionado por USB el 06/12/2026, imprimía explícitamente `MEDIDA FICTICIA` y enviaba 0,333 ppm.
 

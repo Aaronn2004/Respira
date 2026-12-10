@@ -36,6 +36,7 @@ public final class AccesoSesion implements Application.ActivityLifecycleCallback
     // --------------------------------------------------------------
     static boolean requiereSesion(Activity pantalla) {
         return !(pantalla instanceof SplashActivity
+                || pantalla instanceof CampoActivity
                 || pantalla instanceof OnboardingActivity
                 || pantalla instanceof LoginActivity
                 || pantalla instanceof RegistroActivity

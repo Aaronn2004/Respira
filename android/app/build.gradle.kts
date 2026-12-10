@@ -37,6 +37,11 @@ android {
     }
 
     buildTypes {
+        create("campo") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".campo"
+            matchingFallbacks += "debug"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

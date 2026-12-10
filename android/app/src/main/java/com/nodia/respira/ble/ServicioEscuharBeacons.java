@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
@@ -34,10 +35,14 @@ import com.nodia.respira.R;
 import com.nodia.respira.datos.Recorrido;
 import com.nodia.respira.datos.Repositorio;
 import com.nodia.respira.datos.Usuario;
+import com.nodia.respira.ui.CampoActivity;
 import com.nodia.respira.ui.MainActivity;
 import com.nodia.respira.ui.Notificaciones;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 // # Service <--- ServicioEscuharBeacons; recibe, filtra y geolocaliza anuncios del sensor activo.
@@ -68,9 +73,14 @@ public class ServicioEscuharBeacons extends Service {
     public static final String EXTRA_MODO = "MODO";
     public static final String MODO_TODOS = "TODOS";
     public static final String MODO_NUESTRO = "NUESTRO";
+    private static final String MODO_CAMPO = "CAMPO";
+    private static final String EXTRA_RECORRIDO_CAMPO = "recorridoCampo";
 
     private static final long ESPERA_SENSOR_MS = 15_000L;
     private static boolean ejecutando;
+    private static boolean enCampo;
+    private static boolean errorCampo;
+    private static boolean enlaceCampo;
 
     private static final String ETIQUETA_LOG = ">>>>";
     private static final int ID_NOTIFICACION = 7;
@@ -82,9 +92,13 @@ public class ServicioEscuharBeacons extends Service {
     private String codigoSensor = null;
 
     private final Handler principal = new Handler(Looper.getMainLooper());
+    private ConexionCampo conexionCampo;
     private String propietario;
     private String modoSolicitado;
     private long inicioEscucha, ultimaRecepcion;
+    private long recorridoCampo;
+
+    public static boolean enlaceCampoActivo() { return enlaceCampo; }
 
     // La placa repite el mismo anuncio unas 10 veces por segundo durante 2 s.
     // Por cada tipo de medida solo se envía cuando cambia el contador.
@@ -161,6 +175,16 @@ public class ServicioEscuharBeacons extends Service {
         ContextCompat.startForegroundService(contexto, i);
     }
 
+    public static void arrancarCampo(Context contexto, long recorrido) {
+        Intent i = new Intent(contexto, ServicioEscuharBeacons.class);
+        i.putExtra(EXTRA_MODO, MODO_CAMPO);
+        i.putExtra(EXTRA_RECORRIDO_CAMPO, recorrido);
+        ContextCompat.startForegroundService(contexto, i);
+    }
+
+    public static boolean escuchandoCampo() { return ejecutando && enCampo; }
+    public static boolean errorDeRegistroCampo() { return errorCampo; }
+
     // --------------------------------------------------------------
     // # effects: coordina el servicio y su notificación en Android.
     // + contexto: EntornoAndroid
@@ -199,7 +223,12 @@ public class ServicioEscuharBeacons extends Service {
         Recorrido r = repo.recorrido();
         Usuario usuario = repo.usuario();
         propietario = usuario == null ? null : usuario.id;
-        codigoSensor = r != null ? r.codigo : null;
+        enCampo = MODO_CAMPO.equals(modo);
+        errorCampo = false;
+        cerrarConexionCampo();
+        if (enCampo) conexionCampo = new ConexionCampo(this, principal, this::guardarCampo);
+        recorridoCampo = enCampo ? intent.getLongExtra(EXTRA_RECORRIDO_CAMPO, 0) : 0;
+        codigoSensor = enCampo ? MedicionCampo.NODO : r != null ? r.codigo : null;
         uuidBuscado = codigoSensor != null ? Medicion.uuidDelSensor(codigoSensor) : null;
         modoSolicitado = modo;
 
@@ -221,12 +250,13 @@ public class ServicioEscuharBeacons extends Service {
     // --------------------------------------------------------------
     private void ponerEnPrimerPlano() {
         Notificaciones.crearCanales(this);
-        PendingIntent abrir = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_PESTANA, R.id.tab_sensor),
+        Intent actividad = enCampo ? new Intent(this, CampoActivity.class)
+                : new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_PESTANA, R.id.tab_sensor);
+        PendingIntent abrir = PendingIntent.getActivity(this, 0, actividad,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new NotificationCompat.Builder(this, Notificaciones.CANAL_RECORRIDO)
                 .setSmallIcon(R.drawable.ic_sensor)
-                .setContentTitle("Recorrido activo")
+                .setContentTitle(enCampo ? "Ensayo de campo activo · guardado local" : "Recorrido activo")
                 .setContentText("Respira está escuchando a tu sensor" + (codigoSensor == null ? "" : " " + codigoSensor))
                 .setOngoing(true)
                 .setContentIntent(abrir)
@@ -313,6 +343,27 @@ public class ServicioEscuharBeacons extends Service {
     //     actualizarEstado() -->
     // --------------------------------------------------------------
     private void actualizarEstado() {
+        if (enCampo) {
+            if (!bluetoothActivado(this)) {
+                detenerEscaneo();
+                conexionCampo.cerrar();
+                enlaceCampo = false;
+                return;
+            }
+            enlaceCampo = conexionCampo.suscrito();
+            if (ubicacionActivada(this)) {
+                if (!preparandoUbicacion) {
+                    arrancarUbicacion();
+                    preparandoUbicacion = true;
+                }
+            } else if (preparandoUbicacion) {
+                detenerUbicacion();
+                preparandoUbicacion = false;
+                ultimaUbicacion = null;
+            }
+            if (elEscaner == null) arrancarEscaneo(MODO_CAMPO);
+            return;
+        }
         Repositorio repo = Repositorio.obtener(this);
         Usuario usuario = repo.usuario();
         if (MODO_NUESTRO.equals(modoSolicitado) && (usuario == null || !usuario.id.equals(propietario))) {
@@ -451,7 +502,7 @@ public class ServicioEscuharBeacons extends Service {
             // --------------------------------------------------------------
             @Override
             public void onScanResult(int callbackType, ScanResult resultado) {
-                if (MODO_NUESTRO.equals(modoActual)) {
+                if (MODO_NUESTRO.equals(modoActual) || MODO_CAMPO.equals(modoActual)) {
                     procesarSiEsNuestroBeacon(resultado);
                 } else {
                     mostrarDispositivo(resultado);
@@ -471,16 +522,24 @@ public class ServicioEscuharBeacons extends Service {
             }
         };
 
-        ScanSettings ajustes = new ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                .build();
+        ScanSettings.Builder ajustes = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY);
+        List<ScanFilter> filtros = MODO_CAMPO.equals(modo)
+                ? Collections.singletonList(filtroIBeacon(uuidBuscado)) : null;
         try {
-            elEscaner.startScan(null, ajustes, elCallbackDelEscaner);
+            elEscaner.startScan(filtros, ajustes.build(), elCallbackDelEscaner);
         } catch (IllegalStateException | SecurityException e) {
             detenerEscaneo();
             return;
         }
         Log.d(ETIQUETA_LOG, "Escaneo BLE arrancado en modo " + modo + (uuidBuscado == null ? "" : ", buscando " + uuidBuscado));
+    }
+
+    private static ScanFilter filtroIBeacon(String uuid) {
+        byte[] prefijo = new byte[18];
+        prefijo[0] = 0x02;
+        prefijo[1] = 0x15;
+        System.arraycopy(uuid.getBytes(StandardCharsets.US_ASCII), 0, prefijo, 2, 16);
+        return new ScanFilter.Builder().setManufacturerData(0x004C, prefijo).build();
     }
 
     // --------------------------------------------------------------
@@ -513,6 +572,14 @@ public class ServicioEscuharBeacons extends Service {
         }
         long ahora = System.currentTimeMillis();
         ultimaRecepcion = ahora;
+        if (enCampo) {
+            MedicionCampo dato = MedicionCampo.desdeTrama(trama);
+            if (dato != null) {
+                conexionCampo.conectar(resultado);
+                guardarCampo(dato, resultado.getRssi());
+            }
+            return;
+        }
         if (!ubicacionActivada(this) || !ubicacionReciente(ahora)) return;
         Integer anterior = ultimoContadorPorTipo.get(trama.getTipoMedicion());
         if (anterior != null && anterior == trama.getContador()) return;
@@ -536,6 +603,24 @@ public class ServicioEscuharBeacons extends Service {
         repo.estadoSensor(Recorrido.ACTIVO);
     }
 
+    private void guardarCampo(MedicionCampo dato, int rssi) {
+        Integer anterior = ultimoContadorPorTipo.get(dato.tipo);
+        if (anterior != null && anterior == dato.contador) return;
+        long ahora = System.currentTimeMillis();
+        Location posicion = ubicacionActivada(this) && ubicacionReciente(ahora) ? ultimaUbicacion : null;
+        try {
+            if (!RegistroCampo.obtener(this).guardar(recorridoCampo, dato, ahora, posicion, rssi)) {
+                stopSelf();
+                return;
+            }
+            ultimoContadorPorTipo.put(dato.tipo, dato.contador);
+            errorCampo = false;
+        } catch (android.database.sqlite.SQLiteException e) {
+            errorCampo = true;
+            Log.e(ETIQUETA_LOG, "No se pudo guardar la lectura de campo", e);
+        }
+    }
+
     // --------------------------------------------------------------
     // # effects: consulta o recibe datos del sistema Bluetooth.
     // -
@@ -556,6 +641,12 @@ public class ServicioEscuharBeacons extends Service {
         modoActual = null;
     }
 
+    private void cerrarConexionCampo() {
+        if (conexionCampo != null) conexionCampo.cerrar();
+        conexionCampo = null;
+        enlaceCampo = false;
+    }
+
     // --------------------------------------------------------------
     // # effects: coordina el servicio y su notificación en Android.
     // +
@@ -566,7 +657,9 @@ public class ServicioEscuharBeacons extends Service {
         ejecutando = false;
         principal.removeCallbacks(vigilar);
         detenerEscaneo();
-        Repositorio.obtener(this).estadoSensor(Recorrido.PAUSA);
+        cerrarConexionCampo();
+        if (!enCampo) Repositorio.obtener(this).estadoSensor(Recorrido.PAUSA);
+        enCampo = false;
         detenerUbicacion();
         super.onDestroy();
     }

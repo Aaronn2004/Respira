@@ -16,7 +16,7 @@
 
 // Perfil y pines pueden cambiarse aquí o con -DRESPIRA_PERFIL / -DRESPIRA_PIN_...
 // 0 = montaje completo; 1 = solo DHT11; 2 = solo SPEC; 3 = solo KY-037;
-// 4 = montaje del Sprint 03: DHT11 y KY-037 con el SPEC desconectado.
+// 4 = montaje doble de diagnóstico; 5 = ensayo de campo del montaje doble.
 #ifndef RESPIRA_PERFIL
 #define RESPIRA_PERFIL 4
 #endif
@@ -30,22 +30,23 @@
 #define RESPIRA_PIN_DHT11 29
 #endif
 #ifndef RESPIRA_PIN_RUIDO_AO
-#define RESPIRA_PIN_RUIDO_AO ((RESPIRA_PERFIL == 3 || RESPIRA_PERFIL == 4) ? 28 : 4)
+#define RESPIRA_PIN_RUIDO_AO (RESPIRA_PERFIL >= 3 ? 28 : 4)
 #endif
 
 namespace Config {
   // Publicacion es el visto bueno explícito del técnico DESPUÉS de
   // comprobar físicamente el montaje y completar la calibración.
   // Los parámetros ausentes siguen bloqueando el envío incluso si se elige Publicacion.
-  enum class ModoSensor { Desactivado, Diagnostico, Publicacion };
-  enum class Perfil { Integrado, Temperatura, Ozono, Ruido, TemperaturaRuido };
-  static_assert( RESPIRA_PERFIL >= 0 && RESPIRA_PERFIL <= 4, "Perfil Respira desconocido" );
+  enum class ModoSensor { Desactivado, Diagnostico, Publicacion, Campo };
+  enum class Perfil { Integrado, Temperatura, Ozono, Ruido, TemperaturaRuido, Campo };
+  static_assert( RESPIRA_PERFIL >= 0 && RESPIRA_PERFIL <= 5, "Perfil Respira desconocido" );
   constexpr Perfil PERFIL = static_cast<Perfil>( RESPIRA_PERFIL );
 
   // El DHT11 ya viajó físicamente a Android/API con el perfil individual.
   // Una compilación con RESPIRA_TEMP_OFFSET_C declara el ajuste ya verificado.
   constexpr ModoSensor AJUSTE_O3 = ModoSensor::Diagnostico;
 #ifdef RESPIRA_TEMP_OFFSET_C
+  static_assert(PERFIL != Perfil::Campo, "El ensayo de campo usa solo lecturas brutas");
   constexpr ModoSensor AJUSTE_TEMPERATURA = ModoSensor::Publicacion;
 #else
   constexpr ModoSensor AJUSTE_TEMPERATURA = ModoSensor::Diagnostico;
@@ -54,12 +55,13 @@ namespace Config {
 
   constexpr ModoSensor MODO_O3 = PERFIL == Perfil::Integrado || PERFIL == Perfil::Ozono
     ? AJUSTE_O3 : ModoSensor::Desactivado;
-  constexpr ModoSensor MODO_TEMPERATURA = PERFIL == Perfil::Integrado || PERFIL == Perfil::Temperatura ||
-    PERFIL == Perfil::TemperaturaRuido
-    ? AJUSTE_TEMPERATURA : ModoSensor::Desactivado;
-  constexpr ModoSensor MODO_RUIDO = PERFIL == Perfil::Integrado || PERFIL == Perfil::Ruido ||
-    PERFIL == Perfil::TemperaturaRuido
-    ? AJUSTE_RUIDO : ModoSensor::Desactivado;
+  constexpr bool sensorEnCampo = PERFIL == Perfil::Campo;
+  constexpr ModoSensor MODO_TEMPERATURA = sensorEnCampo ? ModoSensor::Campo :
+    (PERFIL == Perfil::Integrado || PERFIL == Perfil::Temperatura || PERFIL == Perfil::TemperaturaRuido
+      ? AJUSTE_TEMPERATURA : ModoSensor::Desactivado);
+  constexpr ModoSensor MODO_RUIDO = sensorEnCampo ? ModoSensor::Campo :
+    (PERFIL == Perfil::Integrado || PERFIL == Perfil::Ruido || PERFIL == Perfil::TemperaturaRuido
+      ? AJUSTE_RUIDO : ModoSensor::Desactivado);
 
   constexpr bool activo( ModoSensor modo ) { return modo != ModoSensor::Desactivado; }
 

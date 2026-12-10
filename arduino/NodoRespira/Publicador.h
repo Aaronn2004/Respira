@@ -47,7 +47,7 @@ public:
   // +       encenderEmisora() -->
   // --------------------------------------------------------------
   void encenderEmisora() {
-    laEmisora.encenderEmisora();
+    laEmisora.encenderEmisora(Config::sensorEnCampo);
   }
 
   // --------------------------------------------------------------
@@ -59,9 +59,13 @@ public:
   // --------------------------------------------------------------
   void publicar( uint8_t tipo, int16_t valor, uint8_t contador, long tiempoMs ) {
     laEmisora.emitirAnuncioIBeacon( beaconUUID, Conversiones::major( tipo, contador ),
-                                    (uint16_t) valor, Config::RSSI_A_1_METRO );
+                                    (uint16_t) valor, Config::RSSI_A_1_METRO, Config::sensorEnCampo );
     delay( tiempoMs );
     laEmisora.detenerAnuncio();
+  }
+
+  void notificarCampo(uint8_t tipo, int16_t valor, uint8_t contador) {
+    laEmisora.notificarCampo(Conversiones::major(tipo, contador), static_cast<uint16_t>(valor));
   }
 };
 

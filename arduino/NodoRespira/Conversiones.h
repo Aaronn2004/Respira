@@ -26,6 +26,10 @@ namespace Conversiones {
   const uint8_t TIPO_O3 = 11;
   const uint8_t TIPO_TEMPERATURA = 12;
   const uint8_t TIPO_RUIDO = 13;
+  const uint8_t TIPO_TEMPERATURA_CAMPO = 14;  // Décimas de °C, DHT11 sin corrección.
+  const uint8_t TIPO_RMS_A_CAMPO = 15;        // 0,1 mV por unidad, KY-037.
+  const uint8_t TIPO_VPP_CAMPO = 16;          // Extremos ADC observados, 0,1 mV por unidad.
+  constexpr float RMS_A_CAMPO_MAX_V = 3.2767f;
 
   const float RUIDO_DB_MIN = 30.0f;   // intervalo admitido por la API
   const float RUIDO_DB_MAX = 130.0f;

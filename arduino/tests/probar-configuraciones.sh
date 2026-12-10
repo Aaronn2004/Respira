@@ -6,6 +6,13 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/config.cpp" <<'CPP'
 #include "Configuracion.h"
+#ifdef COMPROBAR_MONTAJE_CAMPO
+static_assert(Config::PERFIL == Config::Perfil::Campo, "ensayo de campo");
+static_assert(Config::MODO_TEMPERATURA == Config::ModoSensor::Campo &&
+              Config::MODO_RUIDO == Config::ModoSensor::Campo, "canales de ensayo");
+static_assert(Config::MODO_O3 == Config::ModoSensor::Desactivado, "SPEC desconectado");
+static_assert(Config::PIN_DHT11 == 29 && Config::PIN_RUIDO_AO == 28, "pines del ensayo");
+#endif
 #ifdef COMPROBAR_MONTAJE_SPRINT03
 static_assert(Config::PERFIL == Config::Perfil::TemperaturaRuido, "montaje Sprint 03");
 static_assert(Config::MODO_O3 == Config::ModoSensor::Desactivado, "SPEC desconectado");
@@ -43,8 +50,11 @@ valido -DRESPIRA_PERFIL=2
 valido -DRESPIRA_PERFIL=3
 valido -DCOMPROBAR_MONTAJE_SPRINT03
 valido -DCOMPROBAR_MONTAJE_SPRINT03 -DRESPIRA_PERFIL=4 -DRESPIRA_TEMP_OFFSET_C=0.5f
+valido -DRESPIRA_PERFIL=5 -DCOMPROBAR_MONTAJE_CAMPO
 valido -DRESPIRA_PIN_O3_VGAS=30 -DRESPIRA_PIN_O3_VREF=31 -DRESPIRA_PIN_DHT11=17 -DRESPIRA_PIN_RUIDO_AO=3
 invalido -DRESPIRA_PERFIL=9
+invalido -DRESPIRA_PERFIL=5 -DRESPIRA_TEMP_OFFSET_C=0.0f
+invalido -DRESPIRA_PERFIL=5 -DRESPIRA_PIN_DHT11=28
 invalido -DRESPIRA_PERFIL=0 -DRESPIRA_PIN_O3_VREF=5
 invalido -DRESPIRA_PERFIL=0 -DRESPIRA_PIN_RUIDO_AO=28
 invalido -DRESPIRA_PERFIL=0 -DRESPIRA_PIN_DHT11=4

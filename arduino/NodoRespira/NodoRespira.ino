@@ -144,7 +144,8 @@ void ejecutarCiclo( MedidorO3 & elOzono, MedidorTemperatura & laTemperatura, Med
         elPuerto.escribir( " T=" );
         elPuerto.escribir( grados, 1 );
         elPuerto.escribir( " C" );
-      } else elPuerto.escribir( " (sin ajuste valido)" );
+      } else elPuerto.escribir( modoTemp == Config::ModoSensor::Campo
+                               ? " [experimental sin correccion]" : " (sin ajuste valido)" );
     } else elPuerto.escribir( "  ERROR DHT11 (no se envia)" );
     if ( modoTemp == Config::ModoSensor::Diagnostico ) elPuerto.escribir( " [solo USB]" );
   }
@@ -181,8 +182,27 @@ void ejecutarCiclo( MedidorO3 & elOzono, MedidorTemperatura & laTemperatura, Med
   if ( tempOk && modoTemp == Config::ModoSensor::Publicacion ) {
     elPublicador.publicar( Conversiones::TIPO_TEMPERATURA, Conversiones::minorTemperatura( grados ), contador, Config::TIEMPO_ANUNCIO_MS );
   }
+  if ( modoTemp == Config::ModoSensor::Campo && laTemperatura.esBrutaValida() ) {
+    elPublicador.publicar( Conversiones::TIPO_TEMPERATURA_CAMPO,
+                          Conversiones::minorTemperatura(laTemperatura.getUltimaBruta()), contador, Config::TIEMPO_ANUNCIO_MS );
+  }
   if ( ruidoOk && modoRuido == Config::ModoSensor::Publicacion ) {
     elPublicador.publicar( Conversiones::TIPO_RUIDO, Conversiones::minorRuido( db ), contador, Config::TIEMPO_ANUNCIO_MS );
+  }
+  if ( modoRuido == Config::ModoSensor::Campo && !elRuido.haySaturacion() && elRuido.getUltimoVpp() > 0.0f ) {
+    if (elRuido.muestreoValido()) {
+      float rms = elRuido.getUltimoRmsA();
+      if (Conversiones::esFinito(rms) && rms >= 0.0f && rms <= Conversiones::RMS_A_CAMPO_MAX_V) {
+        elPublicador.publicar(Conversiones::TIPO_RMS_A_CAMPO,
+                             Conversiones::aEntero(rms, 10000.0f, 0, 32767), contador, Config::TIEMPO_ANUNCIO_MS);
+      }
+    } else {
+      // Los extremos ADC siguen siendo observaciones; la cadencia impide usar el RMS A.
+      float amplitud = elRuido.getUltimoVmax() - elRuido.getUltimoVmin();
+      if (Conversiones::esFinito(amplitud) && amplitud > 0.0f && amplitud <= Conversiones::RMS_A_CAMPO_MAX_V) {
+        elPublicador.notificarCampo(Conversiones::TIPO_VPP_CAMPO, Conversiones::aEntero(amplitud, 10000.0f, 0, 32767), contador);
+      }
+    }
   }
   unsigned long duracion = millis() - inicioCiclo;
   if ( duracion < Config::CICLO_MINIMO_MS ) delay( Config::CICLO_MINIMO_MS - duracion );
