@@ -39,11 +39,11 @@ function atenderRecuperacion(string $ruta, string $metodo): void {
     try {
         if (getenv('RESPIRA_RECUPERACION_ACTIVA') === '0') {
             $servicio = null;
-        } elseif (getenv('RESPIRA_RECUPERACION_CONFIG')) {
+        } else {
+            // Configuración privada (variable de entorno) o bloque 'recuperacion' de api/config.php.
             $componentes = ConfiguracionRecuperacion::crear(ConfiguracionRecuperacion::leer());
             $servicio = $componentes[0] ?? null;
-        } else {
-            $servicio = recuperacionDePrueba();
+            if (!$servicio && !getenv('RESPIRA_RECUPERACION_CONFIG')) { $servicio = recuperacionDePrueba(); }
         }
     } catch (Throwable $e) {
         // Mismo 503 para todos los correos; no exponer errores de configuración.
@@ -62,7 +62,17 @@ function atenderRecuperacion(string $ruta, string $metodo): void {
     // REMOTE_ADDR, nunca X-Forwarded-For suministrado por el cliente.
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconocida';
     if ($ruta === '/recuperaciones') {
-        responder(202, $servicio->solicitar($c['email'] ?? '', $ip));
+        $respuesta = $servicio->solicitar($c['email'] ?? '', $ip);
+        // Envío inmediato: PHP-FPM cierra antes la respuesta 202, así que el tiempo de
+        // respuesta es igual exista o no la cuenta. Sin FPM lo envía la tarea programada.
+        if (isset($componentes[1]) && function_exists('fastcgi_finish_request')) {
+            $cola = $componentes[1];
+            register_shutdown_function(static function () use ($cola, $servicio) {
+                fastcgi_finish_request();
+                try { $cola->procesar([$servicio, 'procesarSolicitud']); } catch (Throwable $e) { }
+            });
+        }
+        responder(202, $respuesta);
     }
     if ($ruta === '/recuperaciones/validar') {
         responder(200, $servicio->validar($c['token'] ?? '', $ip));

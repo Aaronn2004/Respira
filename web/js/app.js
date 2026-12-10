@@ -1799,6 +1799,8 @@ function vAcceso(){
      ${err('pass')}
     </div>
     <button class="btn" type="submit">Entrar</button>
+    <button type="button" class="link acceso-olvido" data-act="olvidoClave"${S.olvido==='enviando'?' disabled':''}>¿Has olvidado tu contraseña?</button>
+    ${S.olvido&&S.olvido!=='enviando'?`<div class="alert ${S.olvido.ok?'ok':'bad'}" role="status"><span>${esc(S.olvido.t)}</span></div>`:''}
     ${demoVisible?`<section class="demo-creds acceso-prueba" aria-labelledby="acceso-prueba-titulo">
      <h3 id="acceso-prueba-titulo">Acceso de prueba</h3>
      <ul>
@@ -2642,7 +2644,18 @@ const A={
   * -
   *         showPass() --x
   * -------------------------------------------------------------- */
- showPass:()=>{S.showPass=!S.showPass;render()}, /* --------------------------------------------------------------
+ showPass:()=>{S.showPass=!S.showPass;render()},
+ /* Pide el enlace de recuperación al servidor (POST /recuperaciones). La respuesta es la
+    misma exista o no la cuenta: el correo solo se envía si hay una cuenta con ese email. */
+ olvidoClave:async()=>{const m=(S.f.mail||'').trim().toLowerCase();
+  if(!vEmail(m)){S.e={mail:'Escribe tu correo y vuelve a pulsar para recibir el enlace.'};S.focusErr=true;render();return}
+  const base=(window.RESPIRA_CONFIG?.API_URL||'').trim().replace(/\/+$/,'');
+  if(!base){S.e={};S.olvido={ok:false,t:'Esta demo no está conectada al servidor: no puede enviar correos.'};render();return}
+  S.e={};S.olvido='enviando';render();
+  let r=null;try{r=await fetch(base+'/recuperaciones',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({email:m}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})}catch{}
+  S.olvido=r&&r.status===202?{ok:true,t:`Si ${m} tiene una cuenta, te llegará un correo con un enlace para cambiar la contraseña. Caduca en 60 minutos.`}
+   :r&&r.status===429?{ok:false,t:'Has pedido demasiados enlaces. Espera un rato antes de volver a intentarlo.'}
+   :{ok:false,t:'No se ha podido pedir el enlace ahora. Inténtalo más tarde.'};render()}, /* --------------------------------------------------------------
   * # effects: cierra la sesión y vuelve al acceso municipal.
   * -
   *         logout() --x

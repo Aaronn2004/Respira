@@ -34,7 +34,7 @@ final class ConfiguracionRecuperacion {
     public static function leer(): array {
         if (getenv('RESPIRA_RECUPERACION_ACTIVA') === '0') { return ['activa' => false]; }
         $ruta = getenv('RESPIRA_RECUPERACION_CONFIG') ?: '';
-        if ($ruta === '') { return ['activa' => false]; }
+        if ($ruta === '') { return self::desdeApi(__DIR__ . '/../api/config.php'); }
         $publico = ($_SERVER['DOCUMENT_ROOT'] ?? '') ?: __DIR__ . '/..';
         $ruta = self::fueraDePublico($ruta, $publico);
         if (!is_file($ruta) || !is_readable($ruta)) { throw new RuntimeException('Configuración privada no disponible.'); }
@@ -43,6 +43,38 @@ final class ConfiguracionRecuperacion {
         // El kill switch no permite activar por accidente un archivo marcado como desactivado.
         if (($cfg['activa'] ?? false) !== true) { return ['activa' => false]; }
         self::fueraDePublico($ruta, $cfg['publico'] ?? '');
+        return $cfg;
+    }
+
+    /**
+     * Plesk sin variables de entorno: bloque 'recuperacion' de api/config.php.
+     * Reutiliza la BD y la cuenta 'smtp' (Gmail) que ya usa el alta de trabajadores,
+     * así la contraseña no se copia en un segundo archivo. Las carpetas de cola y
+     * límites siguen fuera del document root.
+     */
+    public static function desdeApi(string $archivo): array {
+        if (!is_file($archivo)) { return ['activa' => false]; }
+        $c = require $archivo;
+        $r = is_array($c) ? ($c['recuperacion'] ?? null) : null;
+        if (!is_array($r) || ($r['activa'] ?? false) !== true) { return ['activa' => false]; }
+        $dir = rtrim((string)($r['dir'] ?? ''), '/\\');
+        $publico = $r['publico'] ?? (($_SERVER['DOCUMENT_ROOT'] ?? '') ?: dirname(__DIR__, 2));
+        $sub = ['limites_dir' => 'limites', 'cola_dir' => 'cola', 'prueba_dir' => 'correos'];
+        $cfg = ['activa' => true, 'modo' => $r['modo'] ?? 'smtp', 'publico' => $publico,
+            'url' => $r['url'] ?? (rtrim((string)($c['url_web'] ?? ''), '/') . '/restablecer.html')];
+        foreach ($sub as $k => $nombre) {
+            $cfg[$k] = $dir . '/' . $nombre;
+            // Se crean solos la primera vez (0700); fueraDePublico valida después la ubicación.
+            if ($dir !== '' && !is_dir($cfg[$k])) { @mkdir($cfg[$k], 0700, true); }
+        }
+        $cfg['bd'] = ['host' => $c['host'] ?? '', 'bd' => $c['bd'] ?? '', 'usuario' => $c['usuario'] ?? '',
+            'clave' => $c['clave'] ?? '', 'prefijo' => $c['prefijo'] ?? ''];
+        $s = $c['smtp'] ?? [];
+        $puerto = (int)($s['puerto'] ?? 587);
+        $cfg['smtp'] = ['host' => $s['host'] ?? 'smtp.gmail.com', 'puerto' => $puerto,
+            'cifrado' => $puerto === 465 ? 'smtps' : 'starttls',
+            'usuario' => $s['usuario'] ?? '', 'clave' => str_replace(' ', '', (string)($s['clave'] ?? '')), // Google la muestra con espacios
+            'remitente' => $s['usuario'] ?? '', 'nombre' => $s['nombre'] ?? 'Respira', 'timeout' => 10];
         return $cfg;
     }
 

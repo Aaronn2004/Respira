@@ -390,6 +390,21 @@
   background: var(--surface-2);
 }
 
+.acceso-olvido {
+  justify-self: center;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.acceso-olvido:disabled {
+  opacity: .6;
+  cursor: progress;
+}
+
 .acceso-prueba h3 {
   font-size: 1rem;
 }
