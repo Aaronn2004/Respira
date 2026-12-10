@@ -18,6 +18,8 @@
 // # tipos: Base.php (Valor, Registro, Ausente, Error y capacidades lógicas).
 
 require_once __DIR__ . '/Base.php';
+require_once __DIR__ . '/TransaccionAutenticacion.php';
+require_once __DIR__ . '/Restablecimiento.php';
 require_once __DIR__ . '/Logica.php';   // MAGNITUDES y RANGO (alertas)
 
 // Base <--- Cuentas
@@ -106,28 +108,25 @@ class Cuentas extends Base {
     }
 
     // --------------------------------------------------------------
-    // # personal del ayuntamiento: 10, con letras y números, sin su usuario
-    // # vecinos: al menos 8 caracteres; personal municipal: al menos 10 con letras y números.
-    // + rol: Text, clave: Text, email: Text
+    // # Política común para establecer una contraseña nueva.
+    // + clave: Valor, email: Text
     //     -->
     //         errorClave() --x
     //     <--
     //     Text | Ausente
     // --------------------------------------------------------------
-    public static function errorClave(string $rol, string $clave, string $email): ?string {
-        if ($clave === '') {
+    public static function errorClave(mixed $clave, string $email): ?string {
+        if (!is_string($clave) || $clave === '') {
             return 'Escribe una contraseña.';
         }
         if (strlen($clave) > 72 || strpos($clave, chr(0)) !== false) {
             return 'La contraseña supera el tamaño admitido o contiene un carácter no válido.';
         }
-        if ($rol === 'vecino') {
-            return mb_strlen($clave) < 8 ? 'La contraseña debe tener al menos 8 caracteres.' : null;
+        $longitud = mb_strlen($clave, 'UTF-8');
+        if ($longitud < 10) {
+            return 'Tiene que tener al menos 10 caracteres (has escrito ' . $longitud . ').';
         }
-        if (mb_strlen($clave) < 10) {
-            return 'Tiene que tener al menos 10 caracteres (has escrito ' . mb_strlen($clave) . ').';
-        }
-        if (!preg_match('/[a-z]/i', $clave) || !preg_match('/\d/', $clave)) {
+        if (!preg_match('/[A-Za-z]/', $clave) || !preg_match('/[0-9]/', $clave)) {
             return 'Tiene que llevar letras y números.';
         }
         $usuario = strtolower(explode('@', $email)[0]);
@@ -170,13 +169,13 @@ class Cuentas extends Base {
     // # Registro desde la app (vecinos). Deja la sesión abierta.
     // # Lanza ErroresDeCamposException {nombre|email|clave|acepta: mensaje}
     // # effects: consulta y modifica la base de datos; consulta el reloj inyectado.
-    // + nombre: Text, email: Text, clave: Text, acepta: B
+    // + nombre: Text, email: Text, clave: Valor, acepta: B
     //     -->
     //         registrar() -->
     //     <--
     //     Registro | Error
     // --------------------------------------------------------------
-    public function registrar(string $nombre, string $email, string $clave, bool $acepta): array {
+    public function registrar(string $nombre, string $email, mixed $clave, bool $acepta): array {
         $n = trim($nombre);
         $m = strtolower(trim($email));
         $e = [];
@@ -196,7 +195,7 @@ class Cuentas extends Base {
         } elseif ($this->fila("SELECT id FROM {$this->p}usuario WHERE email = ?", [$m])) {
             $e['email'] = 'Ya hay una cuenta con este correo. Inicia sesión.';
         }
-        $ec = self::errorClave('vecino', $clave, $m);
+        $ec = self::errorClave($clave, $m);
         if ($ec) {
             $e['clave'] = $clave === '' ? 'Elige una contraseña.' : $ec;
         }
@@ -244,9 +243,10 @@ class Cuentas extends Base {
         $dura = $cliente === 'web' ? self::SESION_WEB_MS : self::SESION_APP_MS;
         $this->ejecutar("INSERT INTO {$this->p}token (token_hash, usuario_id, tipo, caduca) VALUES (?, ?, ?, ?)",
             [self::hashToken($token), $u['id'], $cliente, self::fechaBD($ahora + $dura)]);
-        // limpieza de sesiones caducadas (de paso). Los enlaces caducados se
-        // quedan hasta que se pide otro, para poder decir «ha caducado».
-        $this->ejecutar("DELETE FROM {$this->p}token WHERE tipo IN ('app', 'web') AND caduca < ?", [self::fechaBD($ahora)]);
+        // Solo la cuenta bloqueada: evita adquirir bloqueos de sesiones de otros usuarios.
+        // Los enlaces caducados se limpian al solicitar otra recuperación.
+        $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ? AND tipo IN ('app', 'web') AND caduca < ?",
+            [$u['id'], self::fechaBD($ahora)]);
         return $token;
     }
 
@@ -266,12 +266,16 @@ class Cuentas extends Base {
         if (strlen($m) > 120 || !self::esEmail($m)) {
             throw new NoAutorizadoException($mensaje);
         }
-        $u = $this->fila("SELECT * FROM {$this->p}usuario WHERE email = ?", [$m]);
-        if (!$u || !password_verify($clave, $u['clave_hash'])) {
-            throw new NoAutorizadoException($mensaje);
-        }
-        $this->validarCliente($u, $cliente);
-        return ['token' => $this->abrirSesion($u, $cliente), 'usuario' => $this->perfil($u)];
+        return TransaccionAutenticacion::ejecutar($this->bd, function () use ($m, $clave, $cliente, $mensaje) {
+            // Mismo bloqueo que restablecer(): verificar e insertar la sesión son indivisibles.
+            $u = $this->fila("SELECT * FROM {$this->p}usuario WHERE email = ?"
+                . TransaccionAutenticacion::bloqueo($this->bd), [$m]);
+            if (!$u || !password_verify($clave, $u['clave_hash'])) {
+                throw new NoAutorizadoException($mensaje);
+            }
+            $this->validarCliente($u, $cliente);
+            return ['token' => $this->abrirSesion($u, $cliente), 'usuario' => $this->perfil($u)];
+        });
     }
 
     // --------------------------------------------------------------
@@ -537,7 +541,7 @@ class Cuentas extends Base {
         $token = self::tokenNuevo();
         $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ? AND tipo = 'recuperar'", [$id]);
         $this->ejecutar("INSERT INTO {$this->p}token (token_hash, usuario_id, tipo, caduca) VALUES (?, ?, 'recuperar', ?)",
-            [self::hashToken($token), $id, self::fechaBD($this->ahora() + self::ENLACE_ALTA_MS)]);
+            [Restablecimiento::hashToken($token, Restablecimiento::ALTA), $id, self::fechaBD($this->ahora() + self::ENLACE_ALTA_MS)]);
         $nombrePila = explode(' ', $nombre)[0];
         $enlace = rtrim($urlWeb, '/') . '/#clave/' . $token;
         return (bool) call_user_func($this->correo, $email, 'Tu cuenta de Respira',
@@ -556,14 +560,14 @@ class Cuentas extends Base {
     //     Registro | Error
     // --------------------------------------------------------------
     public function verEnlace(string $token): array {
-        $f = $this->fila("SELECT t.caduca, u.id, u.nombre, u.email, u.rol
-            FROM {$this->p}token t JOIN {$this->p}usuario u ON u.id = t.usuario_id
-            WHERE t.token_hash = ? AND t.tipo = 'recuperar'", [self::hashToken($token)]);
-        if (!$f) {
-            return ['estado' => 'no_valido'];
-        }
-        $estado = self::msDeFechaBD($f['caduca']) < $this->ahora() ? 'caducado' : 'valido';
-        return ['estado' => $estado, 'id' => $f['id'], 'nombre' => $f['nombre'], 'email' => $f['email'], 'rol' => $f['rol']];
+        $f = (new Restablecimiento($this->bd, $this->p, $this->reloj))->consultar($token, Restablecimiento::ALTA);
+        unset($f['token_hash'], $f['caduca']);
+        return $f;
+    }
+
+    /** Contrato POST nuevo: valida sin exponer perfil ni consumir el enlace. */
+    public function validarEnlace(string $token): array {
+        return (new Restablecimiento($this->bd, $this->p, $this->reloj))->validar($token, Restablecimiento::ALTA);
     }
 
     // --------------------------------------------------------------
@@ -576,26 +580,8 @@ class Cuentas extends Base {
     //     Text | Error
     // --------------------------------------------------------------
     public function usarEnlace(string $token, string $clave): string {
-        $v = $this->verEnlace($token);
-        if ($v['estado'] === 'no_valido') {
-            throw new NoEncontradoException('Este enlace no es válido. Puede que ya se haya usado.');
-        }
-        if ($v['estado'] === 'caducado') {
-            throw new ConflictoException('El enlace ha caducado. Pide a administración una contraseña nueva.');
-        }
-        $e = self::errorClave($v['rol'], $clave, $v['email']);
-        if (!$e && password_verify($clave, (string) $this->valor("SELECT clave_hash FROM {$this->p}usuario WHERE id = ?", [$v['id']]))) {
-            $e = 'Elige una contraseña distinta de la que te dieron.';
-        }
-        if ($e) {
-            throw new DatosNoValidosException($e, 'clave');
-        }
-        $hash = password_hash($clave, PASSWORD_DEFAULT);
-        $this->transaccion(function () use ($v, $hash) {
-            $this->ejecutar("UPDATE {$this->p}usuario SET clave_hash = ? WHERE id = ?", [$hash, $v['id']]);
-            $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ?", [$v['id']]);
-        });
-        return $v['email'];
+        return (new Restablecimiento($this->bd, $this->p, $this->reloj))
+            ->consumir($token, Restablecimiento::ALTA, $clave)['email'];
     }
 
     // ==============================================================
@@ -624,9 +610,6 @@ class Cuentas extends Base {
     }
 
     // --------------------------------------------------------------
-<<<<<<< Updated upstream
-    // # Alta de un trabajador con contraseña inicial de cambio obligatorio.
-=======
     // # Baja de un trabajador (solo administración). Es definitiva: se cierran
     // # sus sesiones y enlaces y se borra su cuenta; sus mediciones se conservan
     // # sin su nombre. Los sensores de servicio no cambian (van al servicio, no a la persona).
@@ -645,16 +628,15 @@ class Cuentas extends Base {
 
     // --------------------------------------------------------------
     // # Alta de un trabajador activo; el cambio de contraseña inicial es voluntario.
->>>>>>> Stashed changes
     // # effects: consulta y modifica la base de datos; consulta el reloj inyectado.
-    // + quien: Registro | Ausente, nombre: Text, email: Text, numEmpleado: Text, servicio: Text, clave: Text, ayuntamiento: Text | Ausente
+    // + quien: Registro | Ausente, nombre: Text, email: Text, numEmpleado: Text, servicio: Text, clave: Valor, ayuntamiento: Text | Ausente
     //     -->
     //         altaTrabajador() -->
     //     <--
     //     Registro | Error
     // --------------------------------------------------------------
     public function altaTrabajador(?array $quien, string $nombre, string $email, string $numEmpleado, string $servicio,
-                                   string $clave, ?string $ayuntamiento = null, ?string $urlWeb = null): array {
+                                   mixed $clave, ?string $ayuntamiento = null, ?string $urlWeb = null): array {
         self::exigirRol($quien, ['admin']);
         $n = preg_replace('/\s+/', ' ', trim($nombre));
         $m = strtolower(trim($email));
@@ -686,7 +668,7 @@ class Cuentas extends Base {
         if (!in_array($servicio, self::SERVICIOS, true)) {
             $e['servicio'] = 'Elige el servicio.';
         }
-        $ec = self::errorClave('trabajador', $clave, $m);
+        $ec = self::errorClave($clave, $m);
         if ($ec) {
             $e['clave'] = $ec;
         }

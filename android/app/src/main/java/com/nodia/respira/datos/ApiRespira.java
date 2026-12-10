@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.net.URI;
 
 // # Ausente representa la ausencia lógica (null en el código).
 // # ValorJson = Ausente | B | R | Text | [ValorJson] | Map[Text, ValorJson].
@@ -100,8 +101,38 @@ public class ApiRespira {
     //     ApiRespira() -->
     // --------------------------------------------------------------
     public ApiRespira() {
-        String u = BuildConfig.URL_SERVIDOR;
+        this(BuildConfig.URL_SERVIDOR);
+    }
+
+    ApiRespira(String u) {
         base = u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
+    }
+
+    /** El servidor recibe únicamente el correo y responde sin identificar la cuenta. */
+    public void solicitarRecuperacion(String email, Listo<ResultadoRecuperacion> hecho) {
+        if (!destinoRecuperacionValido(base, BuildConfig.DEBUG)) {
+            hecho.ok(ResultadoRecuperacion.deHttp(503, false, null, 0));
+            return;
+        }
+        String cuerpo = "{\"email\":" + JSONObject.quote(email) + "}";
+        peticionario.postPublico(base + "/recuperaciones", cuerpo, (codigo, texto, retryAfter) -> {
+            boolean errorCorreo = codigo == 400 && error(codigo, texto).campos.containsKey("email");
+            hecho.ok(ResultadoRecuperacion.deHttp(codigo, errorCorreo, retryAfter, System.currentTimeMillis()));
+        });
+    }
+
+    static boolean destinoRecuperacionValido(String destino, boolean debug) {
+        try {
+            URI uri = URI.create(destino);
+            String host = uri.getHost();
+            if (host == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+                return false;
+            }
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    || (debug && "http".equalsIgnoreCase(uri.getScheme()) && "127.0.0.1".equals(host));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     // --------------------------------------------------------------

@@ -14,6 +14,12 @@ return [
     // (alta de trabajadores). Si se deja
     // vacía, se deduce sola (…/respira/api → …/respira/web/).
     'url_web' => '',
+    // APP-01b: /enlaces/{token}, /enlaces/validar y /enlaces/restablecer
+    // comparten este mismo almacén. Necesita un directorio ya creado,
+    // escribible y FUERA del document root. Sin él responde 503 (fail closed).
+    // También se puede definir RESPIRA_ENLACES_LIMITES_DIR; tiene prioridad.
+    // No habilita la recuperación pública. Revisar con el equipo antes de desplegar.
+    'enlaces_limites_dir' => '',
     // Mediciones simuladas para que todas las zonas tengan datos (salvo las
     // que enseñan «Sin datos» y «Antiguo»). Se marcan como 'simulado' y los
     // datos reales mandan sobre ellas. false = solo datos reales.

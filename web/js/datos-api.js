@@ -23,6 +23,7 @@
 (function () {
   'use strict';
 
+  if (window.__respiraAbriendoEnlace) return;
   const URL_API = window.Respira.urlApi;
   const CADA_MS = 60000;
   const CLAVE_SESION = 'respira-sesion';
@@ -37,7 +38,7 @@
    * -------------------------------------------------------------- */
   const E = () => R().estado;          // getters/setters de los datos de app.js
 
-  const D = { version: 0, enlaces: Object.create(null) };
+  const D = { version: 0 };
   window.RespiraDatos = D;
   /* --------------------------------------------------------------
    * # effects: lee la dirección configurada del servidor.
@@ -466,30 +467,13 @@
     if (URL_API) reiniciarPanel();
   };
 
-  // Enlace del correo de alta. undefined = comprobando, null = no válido, false = fallo de red.
-  /* --------------------------------------------------------------
-   * # effects: consulta o solicita por red la validación del enlace.
-   * token: Text --> D.enlace() --> Datos | Ausente | B
-   * -------------------------------------------------------------- */
-  D.enlace = tok => {
-    if (!tok) return null;
-    if (!(tok in D.enlaces)) {
-      D.enlaces[tok] = undefined;
-      pedir('/enlaces/' + encodeURIComponent(tok), 'GET', undefined, true).then(v => {
-        D.enlaces[tok] = v.estado === 'no_valido' ? null : { n: v.nombre, e: v.email, id: v.id,
-          caduca: v.estado === 'caducado' ? 0 : Infinity };
-      }).catch(() => { D.enlaces[tok] = false; }).finally(() => { D.version++; repintar(true); });
-    }
-    return D.enlaces[tok];
-  };
-
   // ---------- errores del servidor --> campos del formulario ----------
   const CAMPOS = {
     prestar: { usuario: 'puser', codigo: 'pcode', punto: 'ppunto' }, devolver: { codigo: 'dcode' },
     sensor: { codigo: 'code', magnitudes: 'mags', asignado_a: 'asig', motivo: 'motivo' },
     baja: { motivo: 'bmot' },
     regalo: { nombre: 'gn', coste: 'gc', stock: 'gs' }, comprobarCanje: { codigo: 'ccode' }, entregar: { codigo: 'ccode' },
-    trabajador: { nombre: 'tn', email: 'te', num_empleado: 'temp', servicio: 'ts', clave: 'tp1' }, clave: { clave: 'cp1' },
+    trabajador: { nombre: 'tn', email: 'te', num_empleado: 'temp', servicio: 'ts', clave: 'tp1' },
   };
   /* --------------------------------------------------------------
    * # effects: distribuye errores entre campos y mensaje general y repinta.
@@ -707,27 +691,6 @@
      *     -->
      *         trabajador() --x
      * -------------------------------------------------------------- */
-<<<<<<< Updated upstream
-    /* --------------------------------------------------------------
-     * # effects: cambia la contraseña con el enlace del correo de alta.
-     * -   datos: Datos
-     *     -->
-     *         clave() --x
-     * -------------------------------------------------------------- */
-    async clave({ token: tok, clave }) {
-      const S = R().S;
-      try {
-        const j = await pedir('/enlaces/' + encodeURIComponent(tok), 'POST', { clave }, true);
-        S.claveOk = j.email; S.f.cp1 = ''; S.f.cp2 = ''; delete D.enlaces[tok];
-        R().render();
-      } catch (e) {
-        S.f.cp1 = ''; S.f.cp2 = '';
-        if (e.codigo === 404 || e.codigo === 409) { D.enlaces[tok] = e.codigo === 404 ? null : { ...(D.enlaces[tok] || {}), caduca: 0 }; R().render(); }
-        else mostrarError('clave', e, 'clave');
-      }
-    },
-
-=======
     async bajaTrabajador({ id }) {
       try {
         await pedir('/panel/trabajadores/' + encodeURIComponent(id), 'DELETE');
@@ -741,7 +704,6 @@
      *     -->
      *         trabajador() --x
      * -------------------------------------------------------------- */
->>>>>>> Stashed changes
     async trabajador({ nombre, email, num_empleado, servicio, clave }) {
       const S = R().S;
       const usuario = S.user;

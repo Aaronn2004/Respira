@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="recuperar_correo" type="id" />
+    <item name="recuperar_enviar" type="id" />
+    <item name="recuperar_resultado" type="id" />
+    <string name="recuperar_titulo">Recuperar contraseña</string>
+    <string name="recuperar_acceso_login">¿Has olvidado tu contraseña?</string>
+    <string name="recuperar_explicacion">Solicita un enlace para establecer una nueva contraseña en el navegador. El enlace caduca 60 minutos después de emitirse.</string>
+    <string name="recuperar_correo_etiqueta">Correo electrónico</string>
+    <string name="recuperar_correo_cuenta">Este es el correo de tu cuenta actual. No se puede editar desde Mi cuenta.</string>
+    <string name="recuperar_enviar_texto">Enviar enlace</string>
+    <string name="recuperar_enviando">Solicitando enlace…</string>
+    <string name="recuperar_aceptada">Si existe una cuenta asociada a este correo, recibirás un enlace para restablecer tu contraseña. Revisa tu bandeja de entrada y el correo no deseado.</string>
+    <string name="recuperar_limitada">Has realizado demasiadas solicitudes. Inténtalo más tarde.</string>
+    <string name="recuperar_no_disponible">El servicio de recuperación de contraseña no está disponible en este momento. Inténtalo más tarde.</string>
+    <string name="recuperar_conexion">No se pudo conectar con Respira. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="recuperar_timeout">La respuesta ha tardado demasiado. Revisa tu correo antes de volver a intentarlo.</string>
+    <string name="recuperar_error_peticion">No se pudo aceptar la solicitud. Revisa el correo e inténtalo de nuevo.</string>
+    <string name="recuperar_error_servidor">Respira no pudo confirmar la solicitud. Inténtalo más tarde.</string>
+    <string name="recuperar_volver">Volver</string>
+    <string name="recuperar_error_vacio">Escribe el correo de tu cuenta.</string>
+    <string name="recuperar_error_formato">El correo no tiene un formato válido. Ejemplo: nombre@correo.es</string>
+    <string name="recuperar_error_largo">El correo debe tener como máximo 120 caracteres.</string>
+</resources>

@@ -2,23 +2,46 @@
 <html lang="es" data-tema="claro">
 <head>
   <meta charset="utf-8">
+  <script>
+    window.__respiraAbrirEnlace = function () {
+      const fragmento = location.hash;
+      if (!fragmento.startsWith('#clave/') && !fragmento.startsWith('#token=')) return false;
+      const destino = 'restablecer.html' + fragmento;
+      const politica = document.createElement('meta');
+      politica.name = 'referrer';
+      politica.content = 'no-referrer';
+      document.head.append(politica);
+      history.replaceState(null, '', location.pathname + location.search);
+      location.replace(destino);
+      return true;
+    };
+    window.__respiraAbriendoEnlace = window.__respiraAbrirEnlace();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Respira · Calidad del aire por zonas</title>
   <meta name="description" content="Ozono, temperatura y ruido de tu ciudad por zonas, medidos con sensores móviles. Un servicio del ayuntamiento desarrollado por Nodia.">
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
   <!-- Aplica el modo claro u oscuro guardado antes de pintar, para que no parpadee -->
   <script>try{var t=localStorage.getItem('respira-tema');if(t==='claro'||t==='oscuro')document.documentElement.setAttribute('data-tema',t)}catch(e){}</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+  <script>
+    if (!window.__respiraAbriendoEnlace) {
+      const fuentes = [
+        ['preconnect', 'https://fonts.googleapis.com'],
+        ['preconnect', 'https://fonts.gstatic.com', 'anonymous'],
+        ['stylesheet', 'https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap'],
+      ];
+      for (const [rel, href, crossOrigin] of fuentes) {
+        const enlace = document.createElement('link');
+        enlace.rel = rel;
+        if (crossOrigin) enlace.crossOrigin = crossOrigin;
+        enlace.href = href;
+        document.head.append(enlace);
+      }
+    }
+  </script>
   <link rel="stylesheet" href="css/styles.css?v=6">
-<<<<<<< Updated upstream
-  <link rel="stylesheet" href="css/explorar-ux.css?v=2">
-  <link rel="stylesheet" href="css/contenido-ux.css?v=5">
-=======
   <link rel="stylesheet" href="css/explorar-ux.css?v=3">
   <link rel="stylesheet" href="css/contenido-ux.css?v=9">
->>>>>>> Stashed changes
   <link rel="stylesheet" href="css/panel-ux.css?v=3">
 </head>
 <body>
@@ -32,13 +55,8 @@
   <script src="js/series.js?v=4"></script>
   <!-- datos-api.js vuelve a esta ruta del panel si la sesión sigue abierta -->
   <script>window.__respiraRutaInicial = location.hash;</script>
-<<<<<<< Updated upstream
-  <script src="js/app.js?v=15"></script>
-  <script src="js/datos-api.js?v=7"></script>
-=======
   <script src="js/restablecimiento.js?v=3"></script>
   <script src="js/app.js?v=22"></script>
   <script src="js/datos-api.js?v=11"></script>
->>>>>>> Stashed changes
 </body>
 </html>

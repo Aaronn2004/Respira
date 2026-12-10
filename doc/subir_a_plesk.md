@@ -1,5 +1,12 @@
 # Subir Respira a Plesk
 
+> **Integración local APP-01b (Fase 3.2): no usar esta receta para desplegar esta rama.**
+> Se conserva abajo la receta de Aaron para `20edc44`, como referencia histórica.
+> Esta integración usa `vendor/` generado desde `composer.lock`, no `lib/PHPMailer/`,
+> y necesita almacenamiento privado para limitar `/enlaces`. No se ha desplegado
+> ni ejecutado el SQL descrito aquí. Véase [el informe de integración](sprint3/APP-01b_integracion_local.md)
+> antes de preparar cualquier paquete; el entorno y la activación requieren revisión del equipo.
+
 Paquete: `_plesk/respira_plesk_correo.zip` (se genera fuera de git). Contiene la carpeta `respira/` con:
 
 | Carpeta | Qué es |
