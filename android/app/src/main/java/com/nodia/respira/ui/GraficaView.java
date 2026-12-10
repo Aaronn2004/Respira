@@ -101,7 +101,7 @@ public class GraficaView extends View {
         }
         double[] limites = GraficaHistorica.limites(serie, magnitud);
         if (limites != null && ventana != null) for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie, ventana)) {
-            float x = xTemporal(pico.evento.desde);
+            float x = xTemporal(pico.instante);
             double y = areaDatos.bottom - (pico.evento.valor - limites[0]) / (limites[1] - limites[0]) * areaDatos.height();
             int r = Ui.dp(getContext(), 8);
             rectangulos.add(new double[]{x - r, y - r, x + r, y + r});
@@ -327,7 +327,7 @@ public class GraficaView extends View {
         for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie)) {
             descripcion.append(" ").append(pico.etiqueta).append(": ")
                     .append(m.formatear(pico.evento.valor)).append(" ").append(m.unidad)
-                    .append(", ").append(ZonaActivity.hora(pico.evento.desde, true)).append(".");
+                    .append(", ").append(pico.evento.hasta > pico.evento.desde ? ZonaActivity.franja(pico.evento.desde, pico.evento.hasta) : ZonaActivity.hora(pico.evento.desde, true)).append(".");
         }
         if (serie.tieneIntervalo()) {
             for (Serie.Evento alerta : serie.alertas) {
@@ -623,7 +623,7 @@ public class GraficaView extends View {
             }
             // Los puntos se dibujan al final: ningún conector tapa el centro de otro pico.
             for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie, ventana)) {
-                float x = xTemporal(pico.evento.desde);
+                float x = xTemporal(pico.instante);
                 float y = (float) Y.applyAsDouble(pico.evento.valor);
                 marcador.setAlpha(255);
                 marcador.setStyle(Paint.Style.STROKE);

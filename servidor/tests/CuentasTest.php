@@ -197,6 +197,26 @@ prueba('trabajador: el alta envía un correo con un enlace para cambiar la contr
     igual([false, 2], [$r3['correo_enviado'], count($correos)]);
 });
 
+prueba('trabajador: administración lo da de baja y ya no puede entrar', function () {
+    [$bd, $c] = nuevas();
+    $admin = $c->usuarioPorId('A-0001');
+    $c->altaTrabajador($admin, 'Pablo Sanz Gil', 'psanz@ayto.es', '104233', 'Limpieza viaria', 'Trabajo2026!');
+    $c->altaTrabajador($admin, 'Elena Mora Vidal', 'emora@ayto.es', '104587', 'Parques y jardines', 'Parques2026!');
+    $sesion = $c->iniciarSesion('psanz@ayto.es', 'Trabajo2026!', 'app');
+    $bd->exec("INSERT INTO medicion (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, portador_id, origen)
+        VALUES ('RSP-4F7K', 'o3', 0.05, '2026-11-09 09:00:00.000', 39.0029, -0.1667, 'clot', 'T-0001', 'real')");
+    lanza(ProhibidoException::class, function () use ($c) { $c->bajaTrabajador($c->usuarioPorId('U-48213'), 'T-0001'); });
+    lanza(NoEncontradoException::class, function () use ($c, $admin) { $c->bajaTrabajador($admin, 'U-48213'); });
+    $c->bajaTrabajador($admin, 'T-0001');
+    igual(['T-0002'], array_column($c->trabajadores($admin), 'id'));
+    igual(null, $c->usuarioDeSesion($sesion['token']), 'su sesión de la app se cierra');
+    lanza(Exception::class, function () use ($c) { $c->iniciarSesion('psanz@ayto.es', 'Trabajo2026!', 'app'); });
+    igual(0, (int) $bd->query("SELECT COUNT(*) FROM empleado WHERE usuario_id = 'T-0001'")->fetchColumn(), 'empleado');
+    igual([1, null], [(int) $bd->query('SELECT COUNT(*) FROM medicion')->fetchColumn(),
+        $bd->query('SELECT portador_id FROM medicion')->fetchColumn() ?: null], 'la medición se queda, sin portador');
+    lanza(NoEncontradoException::class, function () use ($c, $admin) { $c->bajaTrabajador($admin, 'T-0001'); });
+});
+
 prueba('borrar cuenta: no con un sensor prestado; después borra sus datos', function () {
     [$bd, $c] = nuevas();
     $u = $c->usuarioPorId('U-48213');

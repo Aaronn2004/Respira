@@ -53,6 +53,30 @@ prueba('valores: deterministas y dentro de lo normal para noviembre', function (
     }
 });
 
+prueba('gases simulados: deterministas y con valores creíbles para Gandia (GAS-02)', function () {
+    global $T;
+    $barrio = ['id' => 'centro', 'tipo' => 'barrio'];
+    $playa = ['id' => 'venecia', 'tipo' => 'playa'];
+    igual(Simulador::medida($barrio, 'no2', $T), Simulador::medida($barrio, 'no2', $T), 'mismo instante, mismo valor');
+    $no2b = $no2p = $coB = $coP = 0;
+    for ($t = $T - 7 * 86400000; $t < $T; $t += 3600000) {
+        $n = Simulador::medida($barrio, 'no2', $t);
+        $s = Simulador::medida($barrio, 'so2', $t);
+        $c = Simulador::medida($barrio, 'co', $t);
+        cierto($n >= 2 && $n < 100, "no2 $n");
+        cierto($s >= 1 && $s < 10, "so2 $s");
+        cierto($c >= 0.05 && $c < 1.5, "co $c");
+        $no2b += $n; $no2p += Simulador::medida($playa, 'no2', $t);
+        $coB += $c; $coP += Simulador::medida($playa, 'co', $t);
+    }
+    cierto($no2b > $no2p && $coB > $coP, 'el barrio tiene más NO₂ y CO que la playa');
+    // martes 10 nov 2026: 8:30 (hora punta) contra 4:00 (madrugada)
+    $punta = strtotime('2026-11-10 07:30:00 UTC') * 1000;
+    $noche = strtotime('2026-11-10 03:00:00 UTC') * 1000;
+    cierto(Simulador::gas($barrio, 'no2', 8.5, false, 0) > Simulador::gas($barrio, 'no2', 4.0, false, 0), 'sube en hora punta');
+    cierto(Simulador::gas($barrio, 'no2', 8.5, true, 0) < Simulador::gas($barrio, 'no2', 8.5, false, 0), 'baja el fin de semana');
+});
+
 prueba('simulador: zonas recientes, antiguas y estimadas según las lecturas cercanas', function () use ($reloj) {
     global $T;
     $bd = crearBDPrueba();
@@ -74,7 +98,13 @@ prueba('simulador: zonas recientes, antiguas y estimadas según las lecturas cer
         cierto($zonas[$id]['o3'] !== null && $zonas[$id]['ruido'] !== null && $zonas[$id]['media_24h']['temp'] !== null, $id);
         cierto($zonas[$id]['mejor']['o3'] !== null && $zonas[$id]['mejor']['o3'] <= $zonas[$id]['o3'], $id . ': la mejor medida no puede pasar de la media');
         igual(true, $zonas[$id]['simulado'], "$id simulado");
+        foreach (['no2', 'so2', 'co'] as $g) {
+            igual('simulado', $zonas[$id]['detalle'][$g]['origen'], "$id: $g simulado");
+        }
     }
+    cierto((int) $bd->query("SELECT COUNT(*) FROM medicion WHERE tipo = 'no2' AND origen <> 'simulado'")->fetchColumn() === 0, 'los gases solo son simulados');
+    $minGas = $bd->query("SELECT MIN(fecha_medicion) FROM medicion WHERE tipo = 'co'")->fetchColumn();
+    cierto(Logica::msDeFechaBD($minGas) <= $T - 29 * 86400000, '30 días de historial también para los gases');
     $n = (int) $bd->query('SELECT COUNT(*) FROM medicion')->fetchColumn();
     $s->alDia(true);
     igual($n, (int) $bd->query('SELECT COUNT(*) FROM medicion')->fetchColumn(), 'sin tiempo nuevo no añade nada');

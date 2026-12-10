@@ -79,11 +79,13 @@ public final class GraficaHistorica {
     public static final class Pico {
         public final String etiqueta;
         public final Serie.Evento evento;
+        public final long instante;
         public final double posicion;
 
-        private Pico(int numero, Serie.Evento evento, double posicion) {
+        private Pico(int numero, Serie.Evento evento, long instante, double posicion) {
             this.etiqueta = "P" + numero;
             this.evento = evento;
+            this.instante = instante;
             this.posicion = posicion;
         }
     }
@@ -97,9 +99,11 @@ public final class GraficaHistorica {
         for (int i = 0; i < Math.min(3, serie.picos.size()); i++) {
             Serie.Evento evento = serie.picos.get(i);
             if (!Double.isFinite(evento.valor)) continue;
-            if (ventana != null && !ventana.contiene(evento.desde)) continue;
-            salida.add(new Pico(i + 1, evento,
-                    ventana != null ? ventana.posicion(evento.desde) : Double.NaN));
+            // Servidor nuevo: media de un tramo; servidor anterior: instante de la lectura.
+            long instante = evento.desde + Math.max(0, evento.hasta - evento.desde) / 2;
+            if (ventana != null && !ventana.contiene(instante)) continue;
+            salida.add(new Pico(i + 1, evento, instante,
+                    ventana != null ? ventana.posicion(instante) : Double.NaN));
         }
         return salida;
     }

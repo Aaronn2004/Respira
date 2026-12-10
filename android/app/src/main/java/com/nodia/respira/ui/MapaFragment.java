@@ -9,8 +9,14 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Looper;
 import android.os.Bundle;
 import android.text.format.DateUtils;
 import android.view.LayoutInflater;
@@ -19,6 +25,7 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -45,6 +52,12 @@ import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.android.gms.maps.model.PatternItem;
 import com.google.android.gms.maps.model.Polygon;
 import com.google.android.gms.maps.model.PolygonOptions;
+import com.google.android.gms.maps.model.JointType;
+import com.google.android.gms.maps.model.PolylineOptions;
+import com.google.android.gms.maps.model.RoundCap;
+import com.google.android.gms.maps.model.Tile;
+import com.google.android.gms.maps.model.TileOverlayOptions;
+import com.google.android.gms.maps.model.TileProvider;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
@@ -54,6 +67,7 @@ import com.nodia.respira.BuildConfig;
 import com.nodia.respira.R;
 import com.nodia.respira.datos.DatosDemo;
 import com.nodia.respira.datos.Magnitud;
+import com.nodia.respira.datos.MapaCalor;
 import com.nodia.respira.datos.Nivel;
 import com.nodia.respira.datos.Percepcion;
 import com.nodia.respira.datos.Recorrido;
@@ -142,6 +156,14 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             temporizador.postDelayed(this, 60_000);
         }
     };
+
+    // Percepción: se pide la ubicación para publicarla donde está el móvil
+    private final ActivityResultLauncher<String[]> pedirUbicacionPercepcion = registerForActivityResult(
+            new ActivityResultContracts.RequestMultiplePermissions(), r -> {
+                if (!isAdded()) return;
+                if (tienePermisoUbicacion()) ubicarYPublicar();
+                else abrirPercepcionEnCentro("Sin permiso de ubicación: la percepción se coloca en el centro del mapa.");
+            });
 
     private final ActivityResultLauncher<String[]> pedirUbicacion = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(), r -> activarMiUbicacion(true));
@@ -327,6 +349,8 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                 }
             }
         }
+        // Como la web: la vista abarca también donde hay mapa de calor (Gandia ciudad, Grau y playa)
+        for (MapaCalor.Celda celda : repo.calor().celdas) limites.include(new LatLng(celda.lat, celda.lng));
         if (repo.zonas().isEmpty()) return;
         mapa.moveCamera(CameraUpdateFactory.newLatLngBounds(limites.build(), Ui.dp(requireContext(), 24)));
         encuadreInicial = true;
@@ -381,6 +405,11 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             mapa.moveCamera(CameraUpdateFactory.newCameraPosition(camaraGuardada));
         }
 
+        mapa.setOnMapClickListener(p -> {
+            if (capaComunidad) return;
+            MapaCalor.Celda celda = repo.calor().cercana(p.latitude, p.longitude, general ? null : magnitud);
+            if (celda != null) mostrarCelda(celda);
+        });
         mapa.setOnPolygonClickListener(p -> {
             Object tag = p.getTag();
             if (tag instanceof String) {
@@ -445,11 +474,17 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         } else {
             boolean hayDatos = repo.zonas().stream().anyMatch(z -> general
                     ? z.nivelGeneral() != Nivel.NINGUNO : z.valor(magnitud) != null);
-            boolean simulados = repo.zonas().stream().anyMatch(z -> Arrays.stream(Magnitud.values())
+            boolean simulados = repo.zonas().stream().anyMatch(z -> Arrays.stream(Magnitud.delNodo())
                     .anyMatch(m -> "simulado".equals(z.dato(m).origen)));
             String nota = !repo.datosReales() ? "Sin conexión: no se muestran mediciones nuevas"
                     : !hayDatos ? "Sin mediciones disponibles para estas zonas"
+                    : !general && magnitud.simulada ? "Gas simulado: el nodo de Respira no lo mide"
                     : simulados ? "Incluye mediciones simuladas" : "Cortes orientativos de Respira";
+            if (!repo.calor().celdas.isEmpty()) {
+                nota = "Colores del mapa: media de " + repo.calor().horas + " h en círculos de " + MapaCalor.RADIO_M
+                        + " m · toca el mapa para ver el valor" + (repo.calor().simulado ? " · incluye simuladas" : "")
+                        + "\nEtiquetas: última hora por zona";
+            }
             leyenda.setText(leyenda(general ? "Estado general · última hora"
                     : magnitud.nombre + " (" + magnitud.unidad + ") · última hora", nota, true));
             Recorrido r = repo.recorrido();
@@ -555,7 +590,8 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     private void dibujar() {
         if (mapa == null || !isAdded()) return;
         StringBuilder firma = new StringBuilder(capaComunidad + ":" + general + ":" + magnitud + ":"
-                + filtroPercepcion + ":" + zonaSeleccionada);
+                + filtroPercepcion + ":" + zonaSeleccionada + ":" + System.identityHashCode(repo.calor())
+                + ":ruta" + repo.ruta().size());
         if (capaComunidad) {
             for (Percepcion p : repo.percepciones()) {
                 firma.append('|').append(p.id).append(':').append(p.tipo).append(':').append(p.nivel)
@@ -577,6 +613,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         mapa.clear();
         if (capaComunidad) dibujarPercepciones();
         else dibujarZonas();
+        dibujarRuta();
         actualizarEtiquetas();
     }
 
@@ -587,6 +624,13 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     // --------------------------------------------------------------
     private void dibujarZonas() {
         Context c = requireContext();
+        MapaCalor calor = repo.calor();
+        boolean conCalor = !calor.celdas.isEmpty();
+        if (conCalor) {
+            mapa.addTileOverlay(new TileOverlayOptions().zIndex(0.5f).fadeIn(false)
+                    .tileProvider(new TeselasCalor(calor, general ? null : magnitud, Ui.color(c, R.color.nivel_bajo),
+                            Ui.color(c, R.color.nivel_medio), Ui.color(c, R.color.nivel_alto))));
+        }
         for (Zona z : repo.zonas()) {
             String estado = general ? z.estado() : z.estado(magnitud);
             Nivel n = general ? z.nivelGeneral() : z.nivel(magnitud);
@@ -598,6 +642,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             int borde = ColorUtils.setAlphaComponent(color, antiguo || estimado ? 166 : 235);
             // Mismos niveles y opacidades de la web: la cartografía queda legible bajo cada zona.
             for (List<List<double[]>> poligono : z.contornos()) {
+                if (conCalor && !seleccionada) break;   // con calor, solo la zona elegida
                 if (poligono.isEmpty() || poligono.get(0).size() < 3) continue;
                 PolygonOptions po = new PolygonOptions()
                         .addAll(anillo(poligono.get(0)))
@@ -612,7 +657,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             double[] centro = z.posicionEtiqueta();
             String valor = general ? n.nombre : sinDatos ? "Sin datos"
                     : magnitud.formatear(z.valor(magnitud)) + " " + magnitud.unidad;
-            boolean simulada = general ? Arrays.stream(Magnitud.values())
+            boolean simulada = general ? Arrays.stream(Magnitud.delNodo())
                     .anyMatch(m -> "simulado".equals(z.dato(m).origen)) : "simulado".equals(z.dato(magnitud).origen);
             String nota = antiguo ? " · antiguo" : estimado ? " · estimado" : simulada && !sinDatos ? " · simulado" : "";
             Bitmap imagen = etiqueta(z.nombreCorto(), valor + nota, color, true);
@@ -696,6 +741,87 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     //       -->
     //           mostrarPercepcion() -->
     // --------------------------------------------------------------
+    // --------------------------------------------------------------
+    // # Misma información que la ventana de la web al tocar el mapa de calor.
+    // # effects: muestra una hoja inferior.
+    // - celda: MapaCalor.Celda
+    //       -->
+    //     mostrarCelda() -->
+    // --------------------------------------------------------------
+    private void mostrarCelda(MapaCalor.Celda celda) {
+        Context c = requireContext();
+        MapaCalor calor = repo.calor();
+        BottomSheetDialog hoja = new BottomSheetDialog(c);
+        ScrollView sv = new ScrollView(c);
+        LinearLayout col = Ui.columna(c);
+        sv.addView(col);
+        Ui.titulo(col, "Media de " + calor.horas + " h");
+        LinearLayout card = Ui.tarjeta(col);
+        for (Magnitud m : Magnitud.values()) {
+            Double v = celda.valor(m);
+            if (v == null) continue;
+            Nivel n = m.nivel(v);
+            LinearLayout f = Ui.fila(card, m.nombre + " · " + m.formatear(v) + " " + m.unidad, null, null);
+            Ui.insignia(f, n.nombre, n);
+        }
+        Ui.nota(col, "Zona de unos " + MapaCalor.RADIO_M + " m · " + celda.n + " mediciones"
+                + (calor.simulado ? " · incluye simuladas" : "") + ". Solo se publica si la han medido dos sensores o pasó más de una hora.");
+        Ui.boton(col, "¿Qué significan estos valores?", Ui.BOTON_TEXTO,
+                x -> TextoActivity.abrir(c, TextoActivity.GUIA));
+        hoja.setContentView(sv);
+        hoja.show();
+    }
+
+    // --------------------------------------------------------------
+    // # Pinta cada celda como un círculo de RADIO_M metros con degradado,
+    // # igual que CapaCalor en web/js/mapa-google.js. Corre fuera del hilo principal.
+    // --------------------------------------------------------------
+    private static final class TeselasCalor implements TileProvider {
+        private static final int LADO = 512;   // 256 px de mapa a doble densidad
+        private final List<MapaCalor.Celda> celdas;
+        private final Magnitud magnitud;
+        private final int bajo, medio, alto;
+
+        TeselasCalor(MapaCalor calor, Magnitud magnitud, int bajo, int medio, int alto) {
+            this.celdas = calor.celdas;
+            this.magnitud = magnitud;
+            this.bajo = bajo;
+            this.medio = medio;
+            this.alto = alto;
+        }
+
+        @Override
+        public Tile getTile(int x, int y, int zoom) {
+            double mundo = LADO * Math.pow(2, zoom);
+            Bitmap bmp = null;
+            Canvas cv = null;
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            for (MapaCalor.Celda celda : celdas) {
+                Double t = MapaCalor.posicion(celda, magnitud);
+                if (t == null) continue;
+                double s = Math.sin(Math.toRadians(celda.lat));
+                float px = (float) ((celda.lng + 180) / 360 * mundo - (double) x * LADO);
+                float py = (float) ((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * mundo - (double) y * LADO);
+                double mpp = 156543.03392 * Math.cos(Math.toRadians(celda.lat)) / Math.pow(2, zoom) / (LADO / 256.0);
+                float r = (float) Math.max(6, MapaCalor.RADIO_M / mpp);
+                if (px < -r || py < -r || px > LADO + r || py > LADO + r) continue;
+                if (bmp == null) {
+                    bmp = Bitmap.createBitmap(LADO, LADO, Bitmap.Config.ARGB_8888);
+                    cv = new Canvas(bmp);
+                }
+                int col = MapaCalor.color(t, bajo, medio, alto) & 0xFFFFFF;
+                p.setShader(new RadialGradient(px, py, r, new int[]{0xB8000000 | col, 0x80000000 | col, col},
+                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+                cv.drawCircle(px, py, r, p);
+            }
+            if (bmp == null) return TileProvider.NO_TILE;
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+            bmp.recycle();
+            return new Tile(LADO, LADO, out.toByteArray());
+        }
+    }
+
     private void mostrarPercepcion(long id) {
         Percepcion p = repo.percepcion(id);
         if (p == null) {
@@ -759,12 +885,12 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
 
         if (z.esParque()) {
             boolean fav = repo.esFavorito(z.id);
-            Ui.boton(col, fav ? "★ Guardado" : "☆ Guardar parque", fav ? Ui.BOTON_LLENO : Ui.BOTON_BORDE, x -> {
+            Ui.boton(col, fav ? "Guardado" : "Guardar parque", fav ? Ui.BOTON_LLENO : Ui.BOTON_BORDE, x -> {
                 repo.alternarFavorito(z.id);
                 hoja.dismiss();
                 mostrarZona(id);
             });
-            Ui.boton(col, "🔔 Alerta", Ui.BOTON_BORDE, x -> {
+            Ui.boton(col, "Alerta", Ui.BOTON_BORDE, x -> {
                 hoja.dismiss();
                 AlertaActivity.abrir(c, z.id);
             });
@@ -791,6 +917,21 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     // -
     //   nuevaPercepcion() -->
     // --------------------------------------------------------------
+    // --------------------------------------------------------------
+    // # Ruta del recorrido de hoy: solo la ve su dueño, en este móvil; no se publica.
+    // # effects: dibuja una línea en el mapa.
+    //     dibujarRuta() -->
+    // --------------------------------------------------------------
+    private void dibujarRuta() {
+        List<double[]> ruta = repo.ruta();
+        if (ruta.size() < 2) return;
+        Context c = requireContext();
+        PolylineOptions linea = new PolylineOptions().width(Ui.dp(c, 5)).color(Ui.color(c, R.color.primario))
+                .zIndex(6).startCap(new RoundCap()).endCap(new RoundCap()).jointType(JointType.ROUND);
+        for (double[] p : ruta) linea.add(new LatLng(p[0], p[1]));
+        mapa.addPolyline(linea);
+    }
+
     private void nuevaPercepcion() {
         if (!repo.haySesion()) {
             Ui.confirmar(requireContext(), "Inicia sesión", "Para compartir lo que notas necesitas una cuenta "
@@ -798,6 +939,80 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                     () -> startActivity(new Intent(requireContext(), LoginActivity.class)));
             return;
         }
+        if (!tienePermisoUbicacion()) {
+            pedirUbicacionPercepcion.launch(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION});
+            return;
+        }
+        ubicarYPublicar();
+    }
+
+    // --------------------------------------------------------------
+    // # La percepción se coloca donde está el móvil. Usa la última posición si es
+    // # reciente (< 1 min) y precisa (<= 50 m); si no, pide una nueva y espera hasta 15 s.
+    // # effects: consulta la ubicación del dispositivo; abre la pantalla de percepción.
+    //     ubicarYPublicar() -->
+    // --------------------------------------------------------------
+    @SuppressLint("MissingPermission") // se comprueba en tienePermisoUbicacion()
+    private void ubicarYPublicar() {
+        Context c = requireContext();
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        if (lm == null || !lm.isLocationEnabled()) {
+            abrirPercepcionEnCentro("La ubicación del móvil está apagada: la percepción se coloca en el centro del mapa.");
+            return;
+        }
+        Location ultima = null;
+        for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+            if (!lm.isProviderEnabled(p)) continue;
+            Location l = lm.getLastKnownLocation(p);
+            if (l != null && (ultima == null || l.getTime() > ultima.getTime())) ultima = l;
+        }
+        if (ultima != null && System.currentTimeMillis() - ultima.getTime() < 60_000 && ultima.getAccuracy() <= 50) {
+            abrirPercepcionEn(ultima);
+            return;
+        }
+        String proveedor = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
+        Toast.makeText(c, "Buscando tu ubicación…", Toast.LENGTH_SHORT).show();
+        final boolean[] hecho = {false};
+        final Location respaldo = ultima;
+        final Runnable[] agotado = new Runnable[1];
+        final LocationListener oyente = new LocationListener() {
+            @Override public void onLocationChanged(@NonNull Location l) { recibir(l); }
+            // En Android 9 y 10 el sistema también llama a estos
+            @Override public void onStatusChanged(String p, int estado, Bundle extras) { }
+            @Override public void onProviderEnabled(@NonNull String p) { }
+            @Override public void onProviderDisabled(@NonNull String p) { }
+
+            void recibir(Location l) {
+                if (hecho[0]) return;
+                hecho[0] = true;
+                temporizador.removeCallbacks(agotado[0]);
+                lm.removeUpdates(this);
+                if (!isAdded()) return;
+                if (l != null) abrirPercepcionEn(l);
+                else if (respaldo != null) abrirPercepcionEn(respaldo);
+                else abrirPercepcionEnCentro("No se pudo obtener tu ubicación: la percepción se coloca en el centro del mapa.");
+            }
+        };
+        agotado[0] = () -> {
+            if (hecho[0]) return;
+            hecho[0] = true;
+            lm.removeUpdates(oyente);
+            if (!isAdded()) return;
+            if (respaldo != null) abrirPercepcionEn(respaldo);
+            else abrirPercepcionEnCentro("No se pudo obtener tu ubicación: la percepción se coloca en el centro del mapa.");
+        };
+        lm.requestLocationUpdates(proveedor, 0, 0, oyente, Looper.getMainLooper());
+        temporizador.postDelayed(agotado[0], 15_000);
+    }
+
+    private void abrirPercepcionEn(Location l) {
+        PercepcionActivity.abrir(requireContext(), l.getLatitude(), l.getLongitude(), l.getAccuracy());
+    }
+
+    private void abrirPercepcionEnCentro(String aviso) {
+        Toast.makeText(requireContext(), aviso, Toast.LENGTH_LONG).show();
         LatLng centro = mapa != null ? mapa.getCameraPosition().target
                 : new LatLng(DatosDemo.LAT_CENTRO, DatosDemo.LNG_CENTRO);
         PercepcionActivity.abrir(requireContext(), centro.latitude, centro.longitude);
@@ -880,7 +1095,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         Context c = requireContext();
         Paint t1 = new Paint(Paint.ANTI_ALIAS_FLAG);
         t1.setTextSize(Ui.dp(c, parque ? 12 : 11));
-        t1.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        t1.setTypeface(Ui.MEDIA);
         t1.setColor(Ui.color(c, R.color.tinta));
         Paint t2 = new Paint(Paint.ANTI_ALIAS_FLAG);
         t2.setTextSize(Ui.dp(c, 11));
@@ -926,7 +1141,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         cv.drawCircle(d / 2f, d / 2f, d / 2f - Ui.dp(c, 2.5f), p);
         p.setColor(Color.WHITE);
         p.setTextSize(Ui.dp(c, 13));
-        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setTypeface(Ui.MEDIA);
         p.setTextAlign(Paint.Align.CENTER);
         cv.drawText(letra, d / 2f, d / 2f + Ui.dp(c, 4.5f), p);
         return BitmapDescriptorFactory.fromBitmap(bmp);

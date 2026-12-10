@@ -262,9 +262,10 @@ public class Zona {
     //       <--
     //   Nivel
     // --------------------------------------------------------------
+    // Los gases simulados no entran en el estado general, el resumen ni las alertas de «Mis parques».
     public Nivel nivelGeneral() {
         int suma = 0, cantidad = 0;
-        for (Magnitud m : Magnitud.values()) {
+        for (Magnitud m : Magnitud.delNodo()) {
             Nivel nivel = nivel(m);
             if (nivel != Nivel.NINGUNO) {
                 suma += nivel.ordinal();
@@ -364,7 +365,7 @@ public class Zona {
             return "Sin datos en la última hora";
         }
         int suma = 0, n = 0;
-        for (Magnitud m : Magnitud.values()) {
+        for (Magnitud m : Magnitud.delNodo()) {
             Nivel nv = m.nivel(valor(m));
             if (nv != Nivel.NINGUNO) {
                 suma += nv.ordinal() + 1;
@@ -377,15 +378,23 @@ public class Zona {
         double media = suma / (double) n;
         String g = media < 1.5 ? "Bueno" : media < 2.5 ? "Moderado" : "Malo";
         List<String> estados = new ArrayList<>();
-        for (Magnitud m : Magnitud.values()) {
+        for (Magnitud m : Magnitud.delNodo()) {
             String estado = estado(m);
             String desc = Reglas.ESTADO_ANTIGUO.equals(estado) ? "antiguo"
                     : Reglas.ESTADO_SIN_DATOS.equals(estado) ? "sin datos"
                     : "estimado".equals(estado) ? "estimado"
                     : "simulado".equals(dato(m).origen) ? "simulado" : "";
-            if (!desc.isEmpty()) estados.add(m.nombre + " " + desc);
+            if (!desc.isEmpty()) estados.add(m.nombre + ": " + desc);
         }
-        return "Estado general: " + g + (estados.isEmpty() ? "" : " · " + String.join(", ", estados));
+        // Todas igual → «datos simulados»; si no, «Ozono: antiguo, Ruido: simulado» (sin concordancias rotas)
+        String det = String.join(", ", estados);
+        if (estados.size() == Magnitud.delNodo().length) {
+            String d0 = estados.get(0).substring(estados.get(0).indexOf(": ") + 2);
+            boolean igual = true;
+            for (String e : estados) igual &= e.endsWith(": " + d0);
+            if (igual) det = "sin datos".equals(d0) ? d0 : "datos " + d0 + "s";
+        }
+        return "Estado general: " + g + (det.isEmpty() ? "" : " · " + det);
     }
 
     // Magnitudes en nivel alto ("Ozono · Ruido") o "" si ninguna
@@ -398,7 +407,7 @@ public class Zona {
     public String magnitudesAltas() {
         List<String> altas = new ArrayList<>();
         if (!Reglas.ESTADO_SIN_DATOS.equals(estado())) {
-            for (Magnitud m : Magnitud.values()) {
+            for (Magnitud m : Magnitud.delNodo()) {
                 if (m.nivel(valor(m)) == Nivel.ALTO) {
                     altas.add(m.nombre);
                 }

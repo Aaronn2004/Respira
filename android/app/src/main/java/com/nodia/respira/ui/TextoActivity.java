@@ -72,8 +72,8 @@ public class TextoActivity extends AppCompatActivity {
     private void guia(LinearLayout c) {
         Ui.parrafo(c, "Cada zona se colorea según la media de la última hora.");
         for (Magnitud m : Magnitud.values()) {
-            LinearLayout card = Bloques.tarjetaConCabecera(c, m, m.nombre,
-                    (m == Magnitud.O3 ? m.abreviatura + " · " : "") + m.unidad, true);
+            LinearLayout card = Bloques.tarjetaConCabecera(c, m, m.simulada ? m.nombreLargo + " · Simulado" : m.nombre,
+                    (m == Magnitud.O3 || m.simulada ? m.abreviatura + " · " : "") + m.unidad, true);
             Bloques.barraNiveles(card);
             Nivel[] niveles = {Nivel.BAJO, Nivel.MEDIO, Nivel.ALTO};
             for (int k = 0; k < niveles.length; k++) {

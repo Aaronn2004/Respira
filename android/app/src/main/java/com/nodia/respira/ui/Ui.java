@@ -204,6 +204,9 @@ public final class Ui {
     //       <--
     //   resultado: Vista
     // --------------------------------------------------------------
+    // Roboto Medium (500): los títulos jerarquizan con tamaño y color, no con negrita
+    public static final Typeface MEDIA = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+
     public static TextView texto(ViewGroup padre, String s, float sp, boolean negrita, int colorRes) {
         Context c = padre.getContext();
         TextView t = new TextView(c);
@@ -211,7 +214,7 @@ public final class Ui {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color(c, colorRes));
         if (negrita) {
-            t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            t.setTypeface(MEDIA);
         }
         padre.addView(t, separado(c, 8));
         return t;
@@ -264,8 +267,8 @@ public final class Ui {
     //   resultado: Vista
     // --------------------------------------------------------------
     public static TextView etiqueta(ViewGroup padre, String s) {
-        TextView t = texto(padre, s.toUpperCase(), 12, true, R.color.tinta_3);
-        t.setLetterSpacing(0.06f);
+        TextView t = texto(padre, s, 14, false, R.color.tinta_2);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         ((LinearLayout.LayoutParams) t.getLayoutParams()).topMargin = dp(padre.getContext(), 18);
         return t;
     }
@@ -318,7 +321,7 @@ public final class Ui {
         t.setText(titulo);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         t.setTextColor(color(c, R.color.tinta));
-        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setTypeface(MEDIA);
         textos.addView(t);
         if (sub != null) {
             TextView s = new TextView(c);
@@ -357,8 +360,9 @@ public final class Ui {
         e.setTypeface(Typeface.DEFAULT);
         TextView v = new TextView(padre.getContext());
         v.setText(valor);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        v.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        v.setTypeface(MEDIA);
+        v.setFontFeatureSettings("tnum");
         v.setTextColor(color(padre.getContext(), R.color.tinta));
         f.addView(v);
     }
@@ -376,7 +380,7 @@ public final class Ui {
         TextView t = new TextView(c);
         t.setText(txt);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        t.setTypeface(MEDIA);
         t.setTextColor(color(c, n == Nivel.NINGUNO ? R.color.tinta_2 : n.color));
         GradientDrawable fondo = new GradientDrawable();
         fondo.setCornerRadius(dp(c, 999));

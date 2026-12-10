@@ -51,7 +51,7 @@ public class ParquesFragment extends Pestana {
             boolean tieneAlerta = false;
             for (Alerta alerta : repo.alertas()) {
                 if (!alerta.zonaId.equals(z.id)) continue;
-                Ui.fila(card, "🔔 Alerta: " + alerta.texto(), null,
+                Ui.fila(card, "Alerta: " + alerta.texto(), null,
                         v -> AlertaActivity.abrir(requireContext(), z.id, alerta.magnitud));
                 tieneAlerta = true;
             }

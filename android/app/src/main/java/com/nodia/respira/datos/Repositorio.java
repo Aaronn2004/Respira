@@ -119,6 +119,7 @@ public final class Repositorio {
 
     // Los contornos costeros permanecen estables; la API aporta sus mediciones por id.
     private final List<Zona> zonas = new ArrayList<>(DatosDemo.zonas());
+    private MapaCalor calor = MapaCalor.VACIO;   // GET /mapa-calor, el mismo que pinta la web
     private boolean datosReales = false;
     private final Map<String, Double> ultimosValores = new HashMap<>();
 
@@ -244,6 +245,23 @@ public final class Repositorio {
     //       <--
     //   [Zona]
     // --------------------------------------------------------------
+    public synchronized MapaCalor calor() {
+        return calor;
+    }
+
+    // --------------------------------------------------------------
+    // # Un fallo conserva el último mapa recibido (no se inventan datos).
+    // # effects: consulta la API; notifica en el hilo principal.
+    // --------------------------------------------------------------
+    private void actualizarCalor() {
+        api.obtenerMapaCalor(m -> hiloPrincipal.post(() -> {
+            synchronized (this) {
+                calor = m;
+            }
+            cambio();
+        }), error -> Log.w("Respira", "No se pudo leer el mapa de calor: " + error));
+    }
+
     public synchronized List<Zona> zonas() {
         return Collections.unmodifiableList(new ArrayList<>(zonas));
     }
@@ -286,6 +304,7 @@ public final class Repositorio {
             comprobarAlertas();
             cambio();
             hecho.ok(true);
+            actualizarCalor();
         }), error -> hiloPrincipal.post(() -> {
             Log.w("Respira", "No se pudieron leer las zonas de la API: " + error);
             hecho.ok(false);
@@ -475,6 +494,30 @@ public final class Repositorio {
     //       <--
     //   R | Ausente
     // --------------------------------------------------------------
+    // --------------------------------------------------------------
+    // # Punto de la ruta de hoy (solo en este móvil; el mapa la dibuja para su dueño).
+    // # effects: actualiza la caché persistente; notifica en el hilo principal.
+    // + lat: R, lng: R
+    //       -->
+    //     anotarPunto() -->
+    // --------------------------------------------------------------
+    public void anotarPunto(double lat, double lng) {
+        synchronized (this) {
+            if (recorrido == null || !recorrido.enCurso() || !recorrido.anotar(lat, lng)) return;
+        }
+        cambio();
+    }
+
+    // --------------------------------------------------------------
+    // # Copia de la ruta del recorrido de hoy (vacía si no hay).
+    //     ruta() <--
+    //       <--
+    //   [[R]]
+    // --------------------------------------------------------------
+    public synchronized List<double[]> ruta() {
+        return recorrido == null ? new ArrayList<>() : new ArrayList<>(recorrido.ruta);
+    }
+
     public synchronized Double ultimoValor(String magnitud) {
         return ultimosValores.get(magnitud);
     }
@@ -1909,6 +1952,12 @@ public final class Repositorio {
     // -
     //     guardar() -->
     // --------------------------------------------------------------
+    private static JSONArray rutaJSON(List<double[]> ruta) throws JSONException {
+        JSONArray a = new JSONArray();
+        for (double[] p : ruta) a.put(new JSONArray().put(p[0]).put(p[1]));
+        return a;
+    }
+
     private synchronized void guardar() {
         try {
             JSONObject o = new JSONObject();
@@ -1966,7 +2015,8 @@ public final class Repositorio {
                         .put("pendientes", recorrido.pendientes)
                         .put("rechazadas", recorrido.rechazadas)
                         .put("ultima", recorrido.ultima == null ? "" : recorrido.ultima)
-                        .put("ultimaMs", recorrido.ultimaMs));
+                        .put("ultimaMs", recorrido.ultimaMs)
+                        .put("ruta", rutaJSON(recorrido.ruta)));
             }
             prefs.edit().putString(CLAVE, o.toString()).apply();
         } catch (JSONException e) {
@@ -2044,6 +2094,11 @@ public final class Repositorio {
             recorrido.rechazadas = r.optInt("rechazadas");
             recorrido.ultima = r.getString("ultima").isEmpty() ? null : r.getString("ultima");
             recorrido.ultimaMs = r.getLong("ultimaMs");
+            JSONArray ruta = r.optJSONArray("ruta");
+            for (int i = 0; ruta != null && i < ruta.length(); i++) {
+                JSONArray p = ruta.getJSONArray(i);
+                recorrido.ruta.add(new double[]{p.getDouble(0), p.getDouble(1)});
+            }
         }
     }
 

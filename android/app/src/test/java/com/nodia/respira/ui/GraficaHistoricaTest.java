@@ -148,6 +148,16 @@ public class GraficaHistoricaTest {
         assertSame(s.picos.get(0), p.evento);
     }
 
+    @Test public void picoDeUnTramoSeDibujaEnSuCentro() {
+        Serie s = serie("2026-11-22T00:00:00Z", false);
+        long inicio = s.desde + 3600000L;
+        long fin = inicio + 1800000L;
+        s.picos.add(new Serie.Evento(inicio, fin, 0.095, "alto", "real"));
+        GraficaHistorica.Pico pico = GraficaHistorica.picos(s).get(0);
+        assertEquals(inicio + 900000L, pico.instante);
+        assertEquals(75.0 / 1440, pico.posicion, 1e-9);
+    }
+
     @Test public void maximoTresYOrdenTemporalNoCambiaNumerosNiListaOriginal() {
         Serie s = serie("2026-11-22T00:00:00Z", false);
         pico(s, s.desde + 7200000, 0.12);

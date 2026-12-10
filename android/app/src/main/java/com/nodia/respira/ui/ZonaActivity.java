@@ -3,6 +3,7 @@ package com.nodia.respira.ui;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.FrameLayout;
@@ -16,7 +17,6 @@ import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.button.MaterialButton;
-import com.nodia.respira.datos.DatosDemo;
 import com.nodia.respira.datos.Magnitud;
 import com.nodia.respira.datos.Nivel;
 import com.nodia.respira.datos.Reglas;
@@ -163,11 +163,11 @@ public class ZonaActivity extends AppCompatActivity {
 
         if (zona.esParque()) {
             boolean fav = repo.esFavorito(zona.id);
-            Ui.boton(c, fav ? "★ Guardado en Mis parques" : "☆ Guardar parque", fav ? Ui.BOTON_LLENO : Ui.BOTON_BORDE, v -> {
+            Ui.boton(c, fav ? "Guardado en Mis parques" : "Guardar parque", fav ? Ui.BOTON_LLENO : Ui.BOTON_BORDE, v -> {
                 repo.alternarFavorito(zona.id);
                 pintar();
             });
-            Ui.boton(c, "🔔 " + (repo.alerta(zona.id) == null ? "Crear alerta" : "Editar alerta"), Ui.BOTON_BORDE,
+            Ui.boton(c, (repo.alerta(zona.id) == null ? "Crear alerta" : "Editar alerta"), Ui.BOTON_BORDE,
                     v -> AlertaActivity.abrir(this, zona.id));
         }
 
@@ -210,7 +210,8 @@ public class ZonaActivity extends AppCompatActivity {
 
         String periodoElegido = dia ? "24h" : "7d";
         Serie serie;
-        if (repo.datosReales()) {
+        // Siempre del servidor (GET /zonas/{id}/serie, la misma que la web): sin conexión no se inventa una gráfica.
+        {
             final String clave = zona.id + ":" + magnitud.id + ":" + periodoElegido;
             if (!clave.equals(claveSerie)) {
                 claveSerie = clave;
@@ -235,12 +236,6 @@ public class ZonaActivity extends AppCompatActivity {
                 return;
             }
             serie = serieServidor;
-        } else {
-            Double[] demo = DatosDemo.serie(zona, magnitud, periodoElegido);
-            long hasta = System.currentTimeMillis();
-            long pasoMs = dia ? 30 * 60000L : 3 * 3600000L;
-            serie = new Serie(demo, null, hasta - demo.length * pasoMs, hasta, pasoMs);
-            Ui.nota(c, "Datos de demostración: no hay conexión con el servidor. Horario de ejemplo relativo a este momento.");
         }
         if (java.util.Arrays.stream(serie.valores).allMatch(java.util.Objects::isNull)) {
             Ui.vacio(c, "Sin mediciones disponibles", "Elige otra magnitud u otro periodo para consultar la evolución.", null, null);
@@ -331,7 +326,7 @@ public class ZonaActivity extends AppCompatActivity {
             }
             for (GraficaHistorica.Pico pico : GraficaHistorica.picos(serie)) {
                 Serie.Evento p = pico.evento;
-                evento(ev, p, "Pico " + pico.etiqueta + " · " + hora(p.desde, true), "", magnitud.nivel(p.valor));
+                evento(ev, p, "Pico " + pico.etiqueta + " · " + (p.hasta > p.desde ? franja(p.desde, p.hasta) : hora(p.desde, true)), "", magnitud.nivel(p.valor));
             }
             for (Serie.Evento a : serie.avisos) {
                 evento(ev, a, "Aviso emitido · " + hora(a.desde, true), "", magnitud.nivel(a.valor));

@@ -24,6 +24,12 @@ class Logica extends Base {
     // Magnitudes y rango que puede devolver cada sensor. Fuera de rango
     // el dato se guarda como NO válido (no cuenta en las medias).
     const MAGNITUDES = ['o3', 'temp', 'ruido'];
+    // Gases que el nodo NO mide: solo los genera el simulador (siempre origen 'simulado').
+    // Son los que mide la estación oficial de Gandia (46131002) además del ozono.
+    const GASES = ['no2', 'so2', 'co'];
+    const TODAS = [...self::MAGNITUDES, ...self::GASES];
+    // Decimales con los que se publica cada magnitud
+    const DECIMALES = ['o3' => 3, 'temp' => 1, 'ruido' => 1, 'no2' => 1, 'so2' => 1, 'co' => 2];
     const RANGO = [
         'o3'    => [0.0, 5.0],     // SPEC ULPSM-O3: 0 a 5 ppm
         'temp'  => [0.0, 50.0],    // DHT11: 0 a 50 °C
@@ -346,7 +352,7 @@ class Logica extends Base {
                 $porOrigen[$dato['tipo']][$dato['origen']] = $dato;
             }
             $origenes = [];
-            foreach (self::MAGNITUDES as $magnitud) {
+            foreach (self::TODAS as $magnitud) {
                 $fila[$magnitud] = $fila['mejor'][$magnitud] = $fila['media_24h'][$magnitud] = null;
                 $detalle = ['valor' => null, 'estado' => 'sin_datos', 'momento' => null, 'origen' => null];
                 $dato = $porOrigen[$magnitud]['real'] ?? $porOrigen[$magnitud]['simulado'] ?? null;
@@ -360,7 +366,7 @@ class Logica extends Base {
                     $stHora->execute([$zona['id'], $magnitud, $dato['origen'], $desde, $fin]);
                     $hora = $stHora->fetch(PDO::FETCH_ASSOC);
                     $stHora->closeCursor();
-                    $dec = $magnitud === 'o3' ? 3 : 1;
+                    $dec = self::DECIMALES[$magnitud];
                     $valor = round((float) $hora['media'], $dec);
                     $fila[$magnitud] = $valor;
                     $fila['mejor'][$magnitud] = $reciente ? round((float) $hora['minimo'], $dec) : null;
@@ -381,7 +387,7 @@ class Logica extends Base {
 
         $observadas = $out;
         foreach ($out as &$zona) {
-            foreach (self::MAGNITUDES as $magnitud) {
+            foreach (self::TODAS as $magnitud) {
                 if ($zona['detalle'][$magnitud]['estado'] === 'sin_datos') {
                     $aprox = self::estimarZona($zona, $magnitud, $observadas);
                     if ($aprox !== null) {
@@ -473,6 +479,57 @@ class Logica extends Base {
         return intdiv($fin, 60000) * 60000;
     }
 
+    const CALOR_PASO_LAT = 0.0002;          // celda de unos 22 m en latitud
+    const CALOR_PASO_LNG = 0.00026;         // y unos 22 m en longitud a 39° N
+    const CALOR_MAX_CELDAS = 6000;
+
+    // --------------------------------------------------------------
+    // # Mapa de calor: medias por celda de unos 22 m de las últimas horas.
+    // # Privacidad: una celda solo sale si la midieron 2 sensores distintos o
+    // # si su última medición tiene más de 1 hora; nunca sale quién ni cuándo.
+    // # effects: consulta la base de datos; consulta el reloj inyectado.
+    // + horas: N
+    //     -->
+    //         mapaCalor() <--
+    //     <--
+    //     Registro | Error
+    // --------------------------------------------------------------
+    public function mapaCalor(int $horas = 24): array {
+        $horas = max(1, min(168, $horas));
+        $ahora = $this->ahora();
+        $hace1h = $ahora - self::HORA_MS;
+        $sl = self::CALOR_PASO_LAT;
+        $sg = self::CALOR_PASO_LNG;
+        $filas = $this->filas("SELECT ROUND(lat / $sl) AS gy, ROUND(lng / $sg) AS gx, tipo, origen,
+                AVG(valor) AS media, COUNT(*) AS n, COUNT(DISTINCT id_nodo) AS sensores, MAX(fecha_medicion) AS ultima
+            FROM {$this->p}medicion WHERE fecha_medicion >= ? AND fecha_medicion <= ?
+            GROUP BY gy, gx, tipo, origen
+            ORDER BY gy, gx, tipo, CASE WHEN origen = 'real' THEN 0 ELSE 1 END", [self::fechaBD($ahora - $horas * self::HORA_MS), self::fechaBD($ahora)]);
+        $celdas = [];
+        $simulado = false;
+        foreach ($filas as $f) {
+            if ((int) $f['sensores'] < 2 && self::msDeFechaBD($f['ultima']) > $hace1h) {
+                continue;   // un solo sensor y reciente: podría seguir a quien lo lleva
+            }
+            $k = (int) $f['gy'] . ':' . (int) $f['gx'];
+            if (!isset($celdas[$k])) {
+                $celdas[$k] = ['lat' => round((int) $f['gy'] * $sl, 6), 'lng' => round((int) $f['gx'] * $sg, 6),
+                    'o3' => null, 'temp' => null, 'ruido' => null, 'no2' => null, 'so2' => null, 'co' => null, 'n' => 0];
+            }
+            // Como en zonas y series: se prefiere el dato real publicable, sin mezclar orígenes.
+            if (isset($celdas[$k][$f['tipo']])) continue;
+            $celdas[$k][$f['tipo']] = round((float) $f['media'], self::DECIMALES[$f['tipo']] ?? 1);
+            $celdas[$k]['n'] += (int) $f['n'];
+            $simulado = $simulado || $f['origen'] === 'simulado';
+        }
+        return [
+            'horas' => $horas,
+            'celda_m' => 22,
+            'simulado' => $simulado,
+            'celdas' => array_slice(array_values($celdas), 0, self::CALOR_MAX_CELDAS),
+        ];
+    }
+
     // 24 h, 7 d o 30 d, o rango de fechas civiles UTC de hasta 90 días
     // inclusive. Una referencia común sincroniza dos ventanas predefinidas.
     // --------------------------------------------------------------
@@ -488,8 +545,8 @@ class Logica extends Base {
         if (!in_array($zonaId, array_column($this->leerZonas(), 'id'), true)) {
             throw new NoEncontradoException("No existe la zona $zonaId");
         }
-        if (!in_array($magnitud, self::MAGNITUDES, true)) {
-            throw new DatosNoValidosException('magnitud: tiene que ser o3, temp o ruido');
+        if (!in_array($magnitud, self::TODAS, true)) {
+            throw new DatosNoValidosException('magnitud: tiene que ser o3, temp, ruido, no2, so2 o co');
         }
         $ahora = $this->ahora();
         if ($periodo === 'rango') {
@@ -536,7 +593,7 @@ class Logica extends Base {
             $acumulados[$origen][$i] = $tramo;
         }
 
-        $dec = $magnitud === 'o3' ? 3 : 1;
+        $dec = self::DECIMALES[$magnitud];
         $valores = $maximos = $momentos = $origenes = array_fill(0, $n, null);
         $minimo = $maximo = null;
         $suma = $cantidad = $sinDatos = 0;
@@ -551,12 +608,15 @@ class Logica extends Base {
             $maximos[$i] = round($tramo['max'], $dec);
             $momentos[$i] = $tramo['momento'];
             $origenes[$i] = $origen;
-            $minimo = min($minimo ?? $tramo['min'], $tramo['min']);
-            $maximo = max($maximo ?? $tramo['max'], $tramo['max']);
+            // Mínimo y máximo = los puntos de la gráfica (media de cada tramo): lo que dice el
+            // historial tiene que verse tal cual en la gráfica.
+            $minimo = min($minimo ?? $valores[$i], $valores[$i]);
+            $maximo = max($maximo ?? $valores[$i], $valores[$i]);
             $suma += $tramo['suma'];
             $cantidad += $tramo['n'];
         }
-        $eventos = self::eventos($valores, $maximos, $momentos, $magnitud, $inicio, $paso, $origenes);
+        // Picos = los tramos más altos de la gráfica (su media), no una lectura suelta que la gráfica no enseña
+        $eventos = self::eventos($valores, $valores, array_fill(0, $n, null), $magnitud, $inicio, $paso, $origenes);
         $eventos['avisos'] = $this->avisosEmitidos($zonaId, $magnitud, $inicio, $fin);
 
         return [
@@ -599,7 +659,9 @@ class Logica extends Base {
     }
 
     // Límites de los niveles (los mismos que la app y la web): Medio y Alto
-    const LIMITES = ['o3' => [0.060, 0.090], 'temp' => [25.0, 32.0], 'ruido' => [55.0, 65.0]];
+    const LIMITES = ['o3' => [0.060, 0.090], 'temp' => [25.0, 32.0], 'ruido' => [55.0, 65.0],
+        // Gases simulados, en µg/m³ (NO₂, SO₂) y mg/m³ (CO). Propuesta pendiente del product owner.
+        'no2' => [40.0, 200.0], 'so2' => [125.0, 350.0], 'co' => [4.0, 10.0]];
     // Los huecos de más de dos horas permanecen en blanco aunque el tramo sea más largo.
     const HUECO_APROX_MS = 2 * 3600000;
 
@@ -695,7 +757,8 @@ class Logica extends Base {
                 continue;           // el mismo pico visto en el tramo de al lado
             }
             $usados[$i] = true;
-            $picos[] = ['momento' => self::fechaISO($momentos[$i] ?? ($inicio + $i * $paso + intdiv($paso, 2))),
+            $picos[] = ['momento' => self::fechaISO($momentos[$i] ?? ($inicio + $i * $paso)),
+                'hasta' => self::fechaISO(($momentos[$i] ?? ($inicio + $i * $paso)) + ($momentos[$i] === null ? $paso : 0)),
                 'valor' => $m, 'nivel' => self::nivelDe($magnitud, $m), 'origen' => $origenes[$i] ?? null];
             if (count($picos) === 3) {
                 break;

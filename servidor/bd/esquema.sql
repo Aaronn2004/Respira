@@ -177,8 +177,8 @@ CREATE TABLE token (
 CREATE TABLE medicion (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   id_nodo         CHAR(8)      NOT NULL,
-  tipo            ENUM('o3','temp','ruido') NOT NULL,
-  valor           DOUBLE       NOT NULL COMMENT 'o3 en ppm, temp en grados C, ruido en dB',
+  tipo            ENUM('o3','temp','ruido','no2','so2','co') NOT NULL COMMENT 'no2, so2 y co solo simulados',
+  valor           DOUBLE       NOT NULL COMMENT 'o3 en ppm, temp en grados C, ruido en dB, no2 y so2 en ug/m3, co en mg/m3',
   fecha_medicion  DATETIME(3)  NOT NULL COMMENT 'UTC: cuando el movil oyo el beacon',
   lat             DECIMAL(9,6) NOT NULL,
   lng             DECIMAL(9,6) NOT NULL,

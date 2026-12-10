@@ -1,7 +1,6 @@
 package com.nodia.respira.ui;
 
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -45,7 +44,8 @@ public class PuntosFragment extends Pestana {
         saldo.setPadding(p, p, p, p);
         Ui.texto(saldo, "Saldo", 14, false, R.color.primario_tinta);
         TextView n = Ui.texto(saldo, cuenta.puntos + " puntos", 32, true, R.color.primario_tinta);
-        n.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        n.setTypeface(Ui.MEDIA);
+        n.setFontFeatureSettings("tnum");
 
         int[] hoy = repo.hoy();
         if (hoy[0] > 0) {
@@ -53,7 +53,7 @@ public class PuntosFragment extends Pestana {
                     + cuenta.hoyPuntos + " puntos que se sumarán al acabar el día.", Nivel.BAJO);
         }
 
-        Ui.boton(c, "🎁  Ver regalos", Ui.BOTON_LLENO, v -> startActivity(new Intent(requireContext(), RegalosActivity.class)));
+        Ui.boton(c, "Ver regalos", Ui.BOTON_LLENO, v -> startActivity(new Intent(requireContext(), RegalosActivity.class)));
         Ui.boton(c, "Mis canjes", Ui.BOTON_BORDE, v -> startActivity(new Intent(requireContext(), CanjesActivity.class)));
 
         Ui.etiqueta(c, "Historial");

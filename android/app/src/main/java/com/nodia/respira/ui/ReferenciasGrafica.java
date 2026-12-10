@@ -90,7 +90,7 @@ public final class ReferenciasGrafica {
             }
         }
         for (GraficaHistorica.Pico p : GraficaHistorica.picos(serie, ventana)) {
-            salida.add(new Referencia(ventana, p.etiqueta, true, p.evento.desde));
+            salida.add(new Referencia(ventana, p.etiqueta, true, p.instante));
         }
         salida.sort(Comparator.comparingDouble(Referencia::centro));
         return salida;

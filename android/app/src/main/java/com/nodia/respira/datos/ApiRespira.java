@@ -378,7 +378,9 @@ public class ApiRespira {
             for (int i = 0; i < pi.length(); i++) {
                 JSONObject x = pi.getJSONObject(i);
                 long t = java.time.Instant.parse(x.getString("momento")).toEpochMilli();
-                s.picos.add(new Serie.Evento(t, t, x.getDouble("valor"), x.optString("nivel"), x.optString("origen")));
+                // el pico es un tramo de la gráfica: de «momento» a «hasta» (servidores antiguos: solo «momento»)
+                long fin = x.has("hasta") && !x.isNull("hasta") ? java.time.Instant.parse(x.getString("hasta")).toEpochMilli() : t;
+                s.picos.add(new Serie.Evento(t, fin, x.getDouble("valor"), x.optString("nivel"), x.optString("origen")));
             }
             JSONArray av = ev.optJSONArray("avisos");
             for (int i = 0; av != null && i < av.length(); i++) {
@@ -388,6 +390,28 @@ public class ApiRespira {
             }
         }
         return s;
+    }
+
+    // --------------------------------------------------------------
+    // # Mismo GET /mapa-calor que usa la web (medias de 24 h en celdas de 22 m).
+    // + listo: Listo, fallo: Fallo
+    //       -->
+    //     obtenerMapaCalor() <--
+    //       <--
+    //   MapaCalor | ErrorDatos
+    // --------------------------------------------------------------
+    public void obtenerMapaCalor(Listo<MapaCalor> listo, Fallo fallo) {
+        peticionario.hacerPeticionREST("GET", base + "/mapa-calor?horas=24", null, (codigo, cuerpo) -> {
+            if (codigo != 200) {
+                fallo.error(codigo + " " + cuerpo);
+                return;
+            }
+            try {
+                listo.ok(MapaCalor.deJSON(cuerpo));
+            } catch (Exception e) {
+                fallo.error("Respuesta no válida: " + e);
+            }
+        });
     }
 
     // --------------------------------------------------------------

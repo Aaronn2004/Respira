@@ -222,6 +222,9 @@ try {
     if ($metodo === 'GET' && $ruta === '/zonas') {
         responder(200, $logica->zonas());
     }
+    if ($metodo === 'GET' && $ruta === '/mapa-calor') {
+        responder(200, $logica->mapaCalor((int) ($_GET['horas'] ?? 24)));
+    }
     if ($metodo === 'GET' && $n === 3 && $r === 'zonas' && $p[2] === 'serie') {
         responder(200, $logica->serie($p[1], $_GET['magnitud'] ?? 'o3', $_GET['periodo'] ?? '24h',
             $_GET['desde'] ?? null, $_GET['hasta'] ?? null, $_GET['referencia'] ?? null));
@@ -383,6 +386,10 @@ try {
         }
         if ($s === 'trabajadores') {
             if ($metodo === 'GET' && $n === 2) responder(200, $cuentas->trabajadores($yo));
+            if ($metodo === 'DELETE' && $n === 3) {
+                $cuentas->bajaTrabajador($yo, $id);
+                responder(200, ['ok' => true]);
+            }
             if ($metodo === 'POST' && $n === 2) {
                 $alta = $cuentas->altaTrabajador($yo, (string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
                     (string) ($c['num_empleado'] ?? ''), (string) ($c['servicio'] ?? ''), $c['clave'] ?? '',

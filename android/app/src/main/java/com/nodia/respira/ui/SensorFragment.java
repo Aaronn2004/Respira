@@ -130,7 +130,7 @@ public class SensorFragment extends Pestana {
         LinearLayout datos = Ui.tarjeta(c);
         Ui.valor(datos, "Mediciones enviadas hoy", String.valueOf(r.enviadas));
         Ui.valor(datos, "Última enviada", r.ultima == null ? "—" : r.ultima);
-        for (Magnitud m : Magnitud.values()) {
+        for (Magnitud m : Magnitud.delNodo()) {      // el nodo no mide los gases
             Double v = repo.ultimoValor(m.id);
             Ui.valor(datos, m.nombre + " (último dato)", v == null ? "—" : m.formatear(v) + " " + m.unidad);
         }
@@ -156,6 +156,7 @@ public class SensorFragment extends Pestana {
         Ui.valor(pts, "Puntos de hoy (provisionales: se suman al acabar el día)", "~" + (cu == null ? 0 : cu.hoyPuntos));
 
         Ui.nota(c, "Mientras el recorrido está activo verás una notificación fija: Android lo exige para escuchar en segundo plano.");
+        Ui.nota(c, "En el mapa, la línea de color es tu ruta de hoy: solo se ve en este móvil y no se publica.");
         Ui.boton(c, "Terminar recorrido", Ui.BOTON_BORDE, v -> Ui.confirmar(requireContext(),
                 "¿Terminar el recorrido?", "El móvil dejará de escuchar al sensor. Los minutos de hoy se guardan.",
                 "Terminar", () -> {

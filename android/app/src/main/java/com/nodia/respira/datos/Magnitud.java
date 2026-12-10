@@ -2,7 +2,7 @@ package com.nodia.respira.datos;
 
 import java.util.Locale;
 
-// # Magnitud = { O3 | TEMP | RUIDO }.
+// # Magnitud = { O3 | TEMP | RUIDO | NO2 | SO2 | CO }.
 // # Ausente representa la ausencia lógica (null en el código).
 
 // ==============================================================
@@ -13,7 +13,22 @@ public enum Magnitud {
 
     O3("o3", "Ozono", "O₃", "ppm", 0.060, 0.090, 0.001, 0.5),
     TEMP("temp", "Temperatura", "T", "°C", 25, 32, -20, 50),
-    RUIDO("ruido", "Ruido", "dB", "dB", 55, 65, 30, 120);
+    RUIDO("ruido", "Ruido", "dB", "dB", 55, 65, 30, 120),
+    // Gases SIMULADOS (GAS-01..05): el nodo no los mide; solo los genera el servidor.
+    // Cortes propuestos (pendientes del product owner), los mismos que la web y Logica::LIMITES.
+    NO2("no2", "NO₂", "NO₂", "µg/m³", 40, 200, 1, 1000, "Dióxido de nitrógeno"),
+    SO2("so2", "SO₂", "SO₂", "µg/m³", 125, 350, 1, 1000, "Dióxido de azufre"),
+    CO("co", "CO", "CO", "mg/m³", 4, 10, 0.01, 50, "Monóxido de carbono");
+
+    // Las que mide el nodo: estado general, alertas, puntos y «Mi sensor»
+    private static final Magnitud[] DEL_NODO = {O3, TEMP, RUIDO};
+
+    public static Magnitud[] delNodo() {
+        return DEL_NODO.clone();
+    }
+
+    public final boolean simulada;     // true: gas sin sensor, siempre simulado
+    public final String nombreLargo;
 
     public final String id;
     public final String nombre;
@@ -38,6 +53,13 @@ public enum Magnitud {
     // --------------------------------------------------------------
     Magnitud(String id, String nombre, String abreviatura, String unidad,
              double limiteMedio, double limiteAlto, double rangoMin, double rangoMax) {
+        this(id, nombre, abreviatura, unidad, limiteMedio, limiteAlto, rangoMin, rangoMax, null);
+    }
+
+    Magnitud(String id, String nombre, String abreviatura, String unidad,
+             double limiteMedio, double limiteAlto, double rangoMin, double rangoMax, String gasLargo) {
+        this.simulada = gasLargo != null;
+        this.nombreLargo = gasLargo != null ? gasLargo : nombre;
         this.id = id;
         this.nombre = nombre;
         this.abreviatura = abreviatura;
@@ -81,6 +103,8 @@ public enum Magnitud {
                 return String.format(Locale.US, "%.3f", valor);
             case TEMP:
                 return String.format(Locale.US, "%.1f", valor);
+            case CO:
+                return String.format(Locale.US, "%.2f", valor);
             default:
                 return String.valueOf(Math.round(valor));
         }

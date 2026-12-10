@@ -233,6 +233,21 @@ prueba('serie de 24 h: 48 tramos de 30 min, con huecos donde no hubo datos', fun
     igual(30, $s['paso_min'], 'paso');
 });
 
+prueba('gases: el nodo no puede enviarlos; la serie y el mapa los aceptan si son simulados', function () {
+    global $AHORA;
+    $l = nueva();
+    $e = lanza(DatosNoValidosException::class, function () use ($l) { $l->guardarMedicion(med(['magnitud' => 'no2', 'valor' => 20])); });
+    igual(true, strpos($e->getMessage(), 'o3, temp o ruido') !== false, 'un nodo real no envía gases');
+    $s = $l->serie('central', 'no2', '24h');
+    igual(48, count($s['valores']), 'serie de NO₂ (vacía) válida');
+    lanza(DatosNoValidosException::class, function () use ($l) { $l->serie('central', 'pm10', '24h'); });
+    igual('alto', Logica::nivelDe('no2', 210.0));
+    igual('medio', Logica::nivelDe('co', 4.5));
+    igual('bajo', Logica::nivelDe('so2', 5.0));
+    $z = array_column($l->zonas(), null, 'id')['central'];
+    igual(['o3', 'temp', 'ruido', 'no2', 'so2', 'co'], array_keys($z['detalle']), 'la zona trae las seis magnitudes');
+});
+
 prueba('serie de 7 y 30 días y por rango de fechas', function () {
     $l = nueva();
     igual(56, count($l->serie('central', 'temp', '7d')['valores']), '7d');
@@ -243,7 +258,7 @@ prueba('serie de 7 y 30 días y por rango de fechas', function () {
     lanza('NoEncontradoException', fn() => $l->serie('nada', 'temp', '24h'));
 });
 
-prueba('serie: valida fechas y conserva referencia, origen y estadísticos de lecturas', function () {
+prueba('serie: valida fechas y conserva referencia y origen; mínimo, máximo y picos son los puntos de la gráfica', function () {
     global $AHORA;
     $l = nueva();
     $l->guardarMedicion(med(['valor' => 0.030, 'medida_en' => $AHORA - 5 * 60000]));
@@ -254,8 +269,11 @@ prueba('serie: valida fechas y conserva referencia, origen y estadísticos de le
     igual($izquierda['desde'], $derecha['desde']);
     igual($izquierda['hasta'], $derecha['hasta']);
     igual('real', $izquierda['origen'][47]);
-    igual(['minimo' => 0.03, 'media' => 0.07, 'maximo' => 0.11, 'horas_sin_datos' => 23.5], $izquierda['resumen']);
-    igual('alto', $izquierda['eventos']['picos'][0]['nivel']);
+    // 0.030 y 0.110 caen en el mismo tramo de 30 min: la gráfica enseña 0.07 y el historial también
+    igual(['minimo' => 0.07, 'media' => 0.07, 'maximo' => 0.07, 'horas_sin_datos' => 23.5], $izquierda['resumen']);
+    igual($izquierda['valores'][47], $izquierda['eventos']['picos'][0]['valor'], 'el pico es un punto de la gráfica');
+    igual('medio', $izquierda['eventos']['picos'][0]['nivel']);
+    igual(30 * 60000, strtotime($izquierda['eventos']['picos'][0]['hasta']) * 1000 - strtotime($izquierda['eventos']['picos'][0]['momento']) * 1000, 'el pico abarca su tramo');
     lanza('DatosNoValidosException', fn() => $l->serie('central', 'temp', 'rango', '2026-02-30', '2026-03-01'));
     lanza('DatosNoValidosException', fn() => $l->serie('central', 'temp', 'rango', '2026-12-01', '2026-12-01'));
     lanza('DatosNoValidosException', fn() => $l->serie('central', 'temp', '24h', null, null, '2026-11-31T10:00:00.000Z'));
@@ -281,6 +299,44 @@ prueba('lote: cuenta guardadas, repetidas y errores sin pararse', function () {
     igual(1, $r['repetidas'], 'repetidas');
     igual(2, count($r['errores']), 'errores');
     igual(2, $r['errores'][0]['i'], 'índice');
+});
+
+prueba('mapa de calor: medias por celda de 22 m y sin celdas recientes de un solo sensor', function () {
+    global $AHORA, $CENTRAL;
+    $bd = crearBDPrueba();
+    $cols = array_column($bd->query('PRAGMA table_info(nodo)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+    $bd->exec('INSERT INTO nodo (' . implode(',', $cols) . ') SELECT ' . implode(',', array_map(fn($c) => $c === 'codigo' ? "'RSP-9C2D'" : $c, $cols)) . " FROM nodo WHERE codigo = 'RSP-4F7K'");
+    $l = new Logica($bd, '', function () { global $AHORA; return $AHORA; });
+    // celda A: un sensor, hace 2 h (sale); celda B: un sensor, hace 10 min (no sale); celda C: dos sensores ahora (sale)
+    $l->guardarMedicion(med(['medida_en' => $AHORA - 7200000, 'valor' => 0.040]));
+    $l->guardarMedicion(med(['medida_en' => $AHORA - 7100000, 'valor' => 0.050]));
+    $l->guardarMedicion(med(['medida_en' => $AHORA - 600000, 'lat' => $CENTRAL[0] + 0.0004]));
+    $l->guardarMedicion(med(['medida_en' => $AHORA - 300000, 'lat' => $CENTRAL[0] - 0.0004, 'valor' => 0.030]));
+    $l->guardarMedicion(med(['nodo' => 'RSP-9C2D', 'medida_en' => $AHORA - 200000, 'lat' => $CENTRAL[0] - 0.0004, 'valor' => 0.050]));
+    $r = $l->mapaCalor(24);
+    igual(2, count($r['celdas']), 'celdas publicadas');
+    $medias = array_map(fn($c) => $c['o3'], $r['celdas']);
+    sort($medias);
+    igual([0.04, 0.045], $medias, 'medias por celda');
+    igual(false, isset($r['celdas'][0]['nodo']) || isset($r['celdas'][0]['portador']), 'sin datos personales');
+    igual(1, count(nueva()->mapaCalor(24)['celdas']) + 1, 'sin mediciones no hay celdas');
+});
+
+prueba('mapa de calor: temperatura real y simulada no se mezclan ni comparten el filtro de privacidad', function () {
+    global $AHORA, $CENTRAL;
+    $bd = crearBDPrueba();
+    $cols = array_column($bd->query('PRAGMA table_info(nodo)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+    $bd->exec('INSERT INTO nodo (' . implode(',', $cols) . ') SELECT ' . implode(',', array_map(fn($c) => $c === 'codigo' ? "'RSP-9C2D'" : $c, $cols)) . " FROM nodo WHERE codigo = 'RSP-4F7K'");
+    $l = new Logica($bd, '', function () { global $AHORA; return $AHORA; });
+    $l->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 20.0, 'medida_en' => $AHORA - 7200000]));
+    $l->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 21.0, 'medida_en' => $AHORA - 600000, 'lat' => $CENTRAL[0] + 0.0004]));
+    // Simulación en las mismas dos celdas que las lecturas físicas.
+    $bd->exec("INSERT INTO medicion (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, origen)
+        SELECT 'RSP-9C2D', tipo, 40.0, fecha_medicion, lat, lng, zona_id, 'simulado' FROM medicion WHERE origen = 'real'");
+    $r = $l->mapaCalor(24);
+    igual(1, count($r['celdas']), 'un nodo simulado no permite publicar un único nodo físico reciente');
+    igual(20.0, $r['celdas'][0]['temp'], 'la temperatura real prevalece en la celda publicable');
+    igual(false, $r['simulado'], 'no se etiqueta como simulado si se descarta la simulación');
 });
 
 echo "\n" . ($total - $fallos) . " de $total tests correctos\n";

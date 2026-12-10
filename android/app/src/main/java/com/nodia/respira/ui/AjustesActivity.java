@@ -46,6 +46,5 @@ public class AjustesActivity extends AppCompatActivity {
                         .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
         Ui.fila(card, "Idioma", "Castellano (sigue el idioma del sistema)",
                 v -> startActivity(new Intent(Settings.ACTION_LOCALE_SETTINGS)));
-        Ui.nota(c, "Pendiente: traducciones al valenciano y al inglés (values-ca, values-en).");
     }
 }
