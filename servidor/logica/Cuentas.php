@@ -505,7 +505,7 @@ class Cuentas extends Base {
                 break;
             }
         }
-        if (!$datos || $datos['valor'] === null || (float) $datos['valor'] !== (float) $valor
+        if (!$datos || !empty($datos['temperatura_directa']) || $datos['valor'] === null || (float) $datos['valor'] !== (float) $valor
             || $datos['momento'] !== $momento || $datos['origen'] !== $origen || $datos['estado'] !== 'reciente') {
             throw new ConflictoException('La lectura del aviso ya no coincide con la publicada para esa zona.');
         }

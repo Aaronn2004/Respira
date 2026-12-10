@@ -603,7 +603,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                 firma.append('|').append(z.id);
                 for (Magnitud m : Magnitud.values()) {
                     firma.append(':').append(z.valor(m)).append(':').append(z.estado(m))
-                            .append(':').append(z.dato(m).origen);
+                            .append(':').append(z.dato(m).origen).append(':').append(z.dato(m).temperaturaDirecta);
                 }
             }
         }
@@ -660,6 +660,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             boolean simulada = general ? Arrays.stream(Magnitud.delNodo())
                     .anyMatch(m -> "simulado".equals(z.dato(m).origen)) : "simulado".equals(z.dato(magnitud).origen);
             String nota = antiguo ? " · antiguo" : estimado ? " · estimado" : simulada && !sinDatos ? " · simulado" : "";
+            if (!general && !sinDatos && z.dato(magnitud).temperaturaDirecta) nota += " · DHT11";
             Bitmap imagen = etiqueta(z.nombreCorto(), valor + nota, color, true);
             Marker etiqueta = mapa.addMarker(new MarkerOptions()
                     .position(new LatLng(centro[0], centro[1]))

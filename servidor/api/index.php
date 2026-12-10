@@ -180,7 +180,9 @@ try {
     $cfg = config();
     $bd = $cfg['pdo'];
     $pre = $cfg['prefijo'] ?? '';
-    $logica = new Logica($bd, $pre);
+    $temperaturaDirecta = ($cfg['temperatura_directa'] ?? false) === true
+        || getenv('RESPIRA_TEMPERATURA_DIRECTA') === '1';
+    $logica = new Logica($bd, $pre, null, $temperaturaDirecta);
     $cuentas = new Cuentas($bd, $pre, null, $cfg['correo']);
     $puntos = new Puntos($bd, $pre);
     $comunidad = new Comunidad($bd, $pre);
@@ -201,7 +203,11 @@ try {
     // ---------------- público ----------------
     if ($metodo === 'GET' && $ruta === '/estado') {
         $logica->zonas();
-        responder(200, ['ok' => true, 'hora' => Logica::fechaISO((int) round(microtime(true) * 1000))]);
+        $estado = ['ok' => true, 'hora' => Logica::fechaISO((int) round(microtime(true) * 1000))];
+        if ($temperaturaDirecta) {
+            $estado['temperatura_directa'] = true;
+        }
+        responder(200, $estado);
     }
     if ($metodo === 'POST' && $ruta === '/mediciones') {
         if (!$c) {

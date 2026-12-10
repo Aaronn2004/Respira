@@ -32,6 +32,7 @@ import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 
 import com.nodia.respira.R;
+import com.nodia.respira.BuildConfig;
 import com.nodia.respira.datos.Recorrido;
 import com.nodia.respira.datos.Repositorio;
 import com.nodia.respira.datos.Usuario;
@@ -93,6 +94,7 @@ public class ServicioEscuharBeacons extends Service {
 
     private final Handler principal = new Handler(Looper.getMainLooper());
     private ConexionCampo conexionCampo;
+    private boolean recibeTemperaturaDirecta;
     private String propietario;
     private String modoSolicitado;
     private long inicioEscucha, ultimaRecepcion;
@@ -226,9 +228,12 @@ public class ServicioEscuharBeacons extends Service {
         enCampo = MODO_CAMPO.equals(modo);
         errorCampo = false;
         cerrarConexionCampo();
-        if (enCampo) conexionCampo = new ConexionCampo(this, principal, this::guardarCampo);
         recorridoCampo = enCampo ? intent.getLongExtra(EXTRA_RECORRIDO_CAMPO, 0) : 0;
         codigoSensor = enCampo ? MedicionCampo.NODO : r != null ? r.codigo : null;
+        recibeTemperaturaDirecta = BuildConfig.TEMPERATURA_DIRECTA && MODO_NUESTRO.equals(modo)
+                && MedicionCampo.NODO.equals(codigoSensor);
+        if (enCampo) conexionCampo = new ConexionCampo(this, principal, this::guardarCampo);
+        if (recibeTemperaturaDirecta) conexionCampo = new ConexionCampo(this, principal, this::recibirTemperaturaDirecta);
         uuidBuscado = codigoSensor != null ? Medicion.uuidDelSensor(codigoSensor) : null;
         modoSolicitado = modo;
 
@@ -372,6 +377,7 @@ public class ServicioEscuharBeacons extends Service {
         }
         if (!bluetoothActivado(this)) {
             detenerEscaneo();
+            if (conexionCampo != null) conexionCampo.cerrar();
             repo.estadoSensor(Recorrido.BLUETOOTH);
             return;
         }
@@ -523,7 +529,7 @@ public class ServicioEscuharBeacons extends Service {
         };
 
         ScanSettings.Builder ajustes = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY);
-        List<ScanFilter> filtros = MODO_CAMPO.equals(modo)
+        List<ScanFilter> filtros = MODO_CAMPO.equals(modo) || recibeTemperaturaDirecta
                 ? Collections.singletonList(filtroIBeacon(uuidBuscado)) : null;
         try {
             elEscaner.startScan(filtros, ajustes.build(), elCallbackDelEscaner);
@@ -580,17 +586,37 @@ public class ServicioEscuharBeacons extends Service {
             }
             return;
         }
-        if (!ubicacionActivada(this) || !ubicacionReciente(ahora)) return;
-        Integer anterior = ultimoContadorPorTipo.get(trama.getTipoMedicion());
-        if (anterior != null && anterior == trama.getContador()) return;
+        if (recibeTemperaturaDirecta && trama.getTipoMedicion() == MedicionCampo.TEMPERATURA) {
+            MedicionCampo dato = MedicionCampo.desdeTrama(trama);
+            if (dato != null) {
+                conexionCampo.conectar(resultado);
+                recibirTemperaturaDirecta(dato, resultado.getRssi());
+            }
+            return;
+        }
         Medicion medicion = Medicion.desdeTrama(trama, codigoSensor, ahora);
         if (medicion == null) return;
+        guardarRecorrido(medicion, trama.getTipoMedicion(), trama.getContador(), resultado.getRssi(), ahora);
+    }
+
+    private void recibirTemperaturaDirecta(MedicionCampo dato, int rssi) {
+        long ahora = System.currentTimeMillis();
+        Medicion medicion = Medicion.desdeTemperaturaDirecta(dato, ahora);
+        if (medicion == null) return;
+        ultimaRecepcion = ahora;
+        guardarRecorrido(medicion, dato.tipo, dato.contador, rssi, ahora);
+    }
+
+    private void guardarRecorrido(Medicion medicion, int tipo, int contador, int rssi, long ahora) {
+        if (!ubicacionActivada(this) || !ubicacionReciente(ahora)) return;
+        Integer anterior = ultimoContadorPorTipo.get(tipo);
+        if (anterior != null && anterior == contador) return;
         Repositorio repo = Repositorio.obtener(this);
         Usuario usuario = repo.usuario();
         if (usuario == null || !usuario.id.equals(propietario)) return;
         Location l = ultimaUbicacion;
         medicion.conUbicacion(l.getLatitude(), l.getLongitude(), Math.round(l.getAccuracy()));
-        medicion.conRssi(resultado.getRssi());
+        medicion.conRssi(rssi);
         try {
             EnvioMediciones.obtener(this).guardar(propietario, medicion);
         } catch (android.database.sqlite.SQLiteException e) {
@@ -598,7 +624,7 @@ public class ServicioEscuharBeacons extends Service {
             repo.estadoSensor(Recorrido.PAUSA);
             return;
         }
-        ultimoContadorPorTipo.put(trama.getTipoMedicion(), trama.getContador());
+        ultimoContadorPorTipo.put(tipo, contador);
         repo.anotarUltimoValor(medicion.getMagnitud(), medicion.getValor());
         repo.anotarPunto(l.getLatitude(), l.getLongitude());   // ruta de hoy, solo en este móvil
         repo.estadoSensor(Recorrido.ACTIVO);

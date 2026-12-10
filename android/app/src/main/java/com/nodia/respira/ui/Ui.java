@@ -64,7 +64,8 @@ public final class Ui {
         String estado = zona.estado(magnitud);
         Double valor = zona.valor(magnitud);
         Nivel nivel = magnitud.nivel(valor);
-        String titulo = magnitud.nombre + (valor == null ? "" : " · " + magnitud.formatear(valor) + " " + magnitud.unidad);
+        String titulo = (dato.temperaturaDirecta ? "Temperatura DHT11" : magnitud.nombre)
+                + (valor == null ? "" : " · " + magnitud.formatear(valor) + " " + magnitud.unidad);
         String detalle = null;
         String etiqueta = nivel.nombre;
         if (valor == null) {

@@ -30,11 +30,18 @@ public class Zona {
         //       -->
         //     Dato() -->
         // --------------------------------------------------------------
+        public final boolean temperaturaDirecta;
+
         public Dato(Double valor, String estado, long momento, String origen) {
+            this(valor, estado, momento, origen, false);
+        }
+
+        public Dato(Double valor, String estado, long momento, String origen, boolean temperaturaDirecta) {
             this.valor = valor;
             this.estado = estado;
             this.momento = momento;
             this.origen = origen;
+            this.temperaturaDirecta = temperaturaDirecta;
         }
 
         // --------------------------------------------------------------

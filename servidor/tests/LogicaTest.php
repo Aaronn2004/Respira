@@ -339,5 +339,34 @@ prueba('mapa de calor: temperatura real y simulada no se mezclan ni comparten el
     igual(false, $r['simulado'], 'no se etiqueta como simulado si se descarta la simulación');
 });
 
+prueba('la temperatura DHT11 requiere habilitación y préstamo y conserva su procedencia', function () {
+    global $AHORA;
+    $bd = crearBDPrueba();
+    $reloj = fn() => $AHORA;
+    $vecino = ['rol' => 'vecino', 'id' => 'U-48213'];
+    $directa = med(['magnitud' => 'temp_directa', 'valor' => 21.2]);
+    $habilitada = new Logica($bd, '', $reloj, true);
+    lanza(DatosNoValidosException::class, fn() => (new Logica($bd, '', $reloj))->guardarMedicion($directa, $vecino));
+    lanza(DatosNoValidosException::class, fn() => $habilitada->guardarMedicion($directa));
+    lanza(DatosNoValidosException::class, fn() => $habilitada->guardarMedicion($directa, $vecino));
+    $bd->exec("INSERT INTO prestamo (nodo, usuario_id, punto_reparto_id, inicio, fecha_limite, estado_devolucion)
+        VALUES ('RSP-4F7K', 'U-48213', 1, '2026-10-01 08:00:00.000', '2026-12-01 08:00:00.000', 'No devuelto')");
+    igual('central', $habilitada->guardarMedicion($directa, $vecino)['zona']);
+    igual(null, $habilitada->guardarMedicion($directa, $vecino), 'el reenvío es idempotente');
+    $bd->exec("INSERT INTO medicion (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, origen)
+        SELECT id_nodo, 'temp', 28.5, fecha_medicion, lat, lng, zona_id, 'simulado' FROM medicion WHERE temperatura_directa = 1");
+    $zona = fn() => array_column($habilitada->zonas(), null, 'id')['central']['detalle']['temp'];
+    igual(21.2, $zona()['valor']);
+    igual(true, $zona()['temperatura_directa']);
+    $serie = $habilitada->serie('central', 'temp', '24h');
+    $i = array_search(true, $serie['temperatura_directa'], true);
+    igual('real', $serie['origen'][$i]);
+    igual(21.2, $serie['valores'][$i]);
+    igual([], $habilitada->mapaCalor(24)['celdas'], 'la lectura directa no publica coordenadas');
+    $habilitada->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 22.0]));
+    igual(22.0, $zona()['valor'], 'la lectura ordinaria prevalece en la zona');
+    igual(false, isset($zona()['temperatura_directa']));
+});
+
 echo "\n" . ($total - $fallos) . " de $total tests correctos\n";
 exit($fallos ? 1 : 0);

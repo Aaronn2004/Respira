@@ -46,6 +46,7 @@ public class Serie {
     public final List<Evento> picos = new ArrayList<>();
     public final List<Evento> avisos = new ArrayList<>();
     public String[] origen;
+    public boolean[] temperaturaDirecta = new boolean[0];
     public Double minimo;
     public Double media;
     public Double maximo;
@@ -60,6 +61,11 @@ public class Serie {
     public boolean tieneSimulacion() {
         if (origen == null) return false;
         for (String o : origen) if ("simulado".equals(o)) return true;
+        return false;
+    }
+
+    public boolean tieneTemperaturaDirecta() {
+        for (boolean directa : temperaturaDirecta) if (directa) return true;
         return false;
     }
 

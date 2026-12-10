@@ -312,7 +312,7 @@ function zonaMapa(z){
  const d=lectura(z,S.mag),l=nivel(S.mag,d.valor);
  if(l==='none')return {l,estado:'sin_datos',valor:'Sin datos',texto:'Sin datos',nota:''};
  const valor=fmtSerie(d.valor,S.mag);
- const nota=d.estado==='antiguo'||d.estado==='estimado'?ESTADO_DATO[d.estado]:d.origen==='simulado'?'Simulado':'';
+ const nota=d.temperatura_directa?'Temperatura DHT11':d.estado==='antiguo'||d.estado==='estimado'?ESTADO_DATO[d.estado]:d.origen==='simulado'?'Simulado':'';
  return {l,estado:d.estado,valor,texto:valor+' '+MAG[S.mag].u+' · '+NIV[l],nota};
 }
 const AVISOS=URL_API?[]:[
@@ -615,7 +615,7 @@ function notaMedicion(d){
  if(d.estado==='estimado')return 'Estimado';
  const momento=Date.parse(d.momento);
  const hora=Number.isFinite(momento)?' · '+momentoSerie(momento):'';
- return ESTADO_DATO[d.estado]+(d.origen==='simulado'?' · Simulado':'')+hora;
+ return ESTADO_DATO[d.estado]+(d.temperatura_directa?' · Temperatura DHT11':d.origen==='simulado'?' · Simulado':'')+hora;
 }
 
 /* --------------------------------------------------------------
@@ -893,7 +893,7 @@ function graficaSeries(series,mag,per,nombres=[]){
  * -------------------------------------------------------------- */
 function textoPuntoSerie(series,nombres,mag,per,i){
  const s0=series[0],m=MAG[mag];
- const filas=series.map((s,j)=>{const v=s.observados[i]??s.estimados[i],tipo=s.observados[i]!=null?(s.origen[i]==='simulado'?'Simulado':'Medido'):s.estimados[i]!=null?'Estimado':null;
+ const filas=series.map((s,j)=>{const v=s.observados[i]??s.estimados[i],tipo=s.observados[i]!=null?(s.temperaturaDirecta?.[i]?'Temperatura DHT11':s.origen[i]==='simulado'?'Simulado':'Medido'):s.estimados[i]!=null?'Estimado':null;
   return `<span class="serie-punto-fila">${series.length>1?`<i class="serie-muestra${j?' serie-b':''}" aria-hidden="true"></i>${esc(nombres[j]||'')}: `:''}${v==null?'<b>Sin datos</b>':`<b>${fmtSerie(v,mag)} ${m.u}</b> ${badge(mag,v)} <small>${tipo}</small>`}</span>`}).join('');
  return `<span class="serie-punto-hora">${momentoSerie(s0.inicio+i*s0.paso,per)} – ${momentoSerie(s0.inicio+(i+1)*s0.paso,per)}</span>${filas}`;
 }
@@ -938,7 +938,7 @@ function tablaSerie(series,nombres,mag,per){
   <div class="serie-tabla-scroll" tabindex="0" aria-label="Datos de la gráfica, tabla desplazable"><table>
    <thead><tr><th scope="col">Fin del intervalo</th>${series.map((_,i)=>`<th scope="col">${esc(nombres[i])}${letra(i)} (${MAG[mag].u})</th>`).join('')}</tr></thead>
    <tbody>${s.observados.map((_,i)=>`<tr><th scope="row">${momentoSerie(s.inicio+(i+1)*s.paso,per)}</th>
-    ${series.map(ds=>`<td>${ds.observados[i]!=null?fmtSerie(ds.observados[i],mag)+(ds.origen[i]==='simulado'?' <small>Simulado</small>':' <small>Medido</small>'):ds.estimados[i]!=null?fmtSerie(ds.estimados[i],mag)+' <small>Estimado</small>':'Sin datos'}</td>`).join('')}
+    ${series.map(ds=>`<td>${ds.observados[i]!=null?fmtSerie(ds.observados[i],mag)+(ds.temperaturaDirecta?.[i]?' <small>Temperatura DHT11</small>':ds.origen[i]==='simulado'?' <small>Simulado</small>':' <small>Medido</small>'):ds.estimados[i]!=null?fmtSerie(ds.estimados[i],mag)+' <small>Estimado</small>':'Sin datos'}</td>`).join('')}
    </tr>`).join('')}</tbody>
   </table></div>
  </details>`;

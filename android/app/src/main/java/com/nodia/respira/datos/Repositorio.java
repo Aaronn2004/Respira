@@ -1,5 +1,8 @@
 package com.nodia.respira.datos;
 
+import com.nodia.respira.BuildConfig;
+import com.nodia.respira.ble.MedicionCampo;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
@@ -337,7 +340,7 @@ public final class Repositorio {
             if (!datosReales || avisoDeAlerta == null || (token != null && seguimientoPendiente)) return;
             for (Alerta a : alertas.values()) {
                 Zona z = zona(a.zonaId);
-                if (z == null || !seCumple(a, z)) continue;
+                if (z == null || z.dato(a.magnitud).temperaturaDirecta || !seCumple(a, z)) continue;
                 String estado = z.estado(a.magnitud);
                 if (!Reglas.ESTADO_OK.equals(estado)) continue;
                 Long antes = alertaAvisada.get(a.clave());
@@ -1554,7 +1557,11 @@ public final class Repositorio {
                 } catch (JSONException ignorada) {
                     // se queda el que escribió
                 }
-                enPrincipal(hecho, cod);
+                if (BuildConfig.TEMPERATURA_DIRECTA && MedicionCampo.NODO.equals(cod)) {
+                    comprobarTemperaturaDirecta(cod, hecho);
+                } else {
+                    enPrincipal(hecho, cod);
+                }
             }
 
             // --------------------------------------------------------------
@@ -1563,6 +1570,25 @@ public final class Repositorio {
             //       -->
             //     error() -->
             // --------------------------------------------------------------
+            @Override
+            public void error(ApiRespira.Error e) {
+                errorEnPrincipal(hecho, e);
+            }
+        });
+    }
+
+    private void comprobarTemperaturaDirecta(String codigo, Hecho<String> hecho) {
+        api.pedir("GET", "/estado", null, null, new ApiRespira.Respuesta() {
+            @Override
+            public void ok(String texto) {
+                if (ApiRespira.admiteTemperaturaDirecta(texto)) {
+                    enPrincipal(hecho, codigo);
+                } else {
+                    hiloPrincipal.post(() -> hecho.error("El servidor todavía no admite la temperatura DHT11.",
+                            Collections.emptyMap()));
+                }
+            }
+
             @Override
             public void error(ApiRespira.Error e) {
                 errorEnPrincipal(hecho, e);

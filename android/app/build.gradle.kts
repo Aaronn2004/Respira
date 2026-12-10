@@ -13,6 +13,8 @@ val local = Properties().apply {
 val mapsKey: String = local.getProperty("MAPS_API_KEY", "")
 // Sin URL_SERVIDOR en local.properties, la app usa la API de Plesk
 val urlServidor: String = local.getProperty("URL_SERVIDOR", "https://ablabla.upv.edu.es/respira/api/index.php")
+val temperaturaDirecta = providers.gradleProperty("respiraTemperaturaDirecta").orElse("false")
+val urlTemperaturaQA = providers.gradleProperty("respiraQaUrl").orElse("http://127.0.0.1:53217/api/index.php")
 
 android {
     namespace = "com.nodia.respira"
@@ -30,6 +32,7 @@ android {
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         buildConfigField("boolean", "HAY_CLAVE_MAPS", (mapsKey.isNotBlank()).toString())
         buildConfigField("String", "URL_SERVIDOR", "\"$urlServidor\"")
+        buildConfigField("boolean", "TEMPERATURA_DIRECTA", (temperaturaDirecta.get() == "true").toString())
     }
 
     buildFeatures {
@@ -37,6 +40,13 @@ android {
     }
 
     buildTypes {
+        create("qaTemperatura") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".qatemperatura"
+            matchingFallbacks += "debug"
+            buildConfigField("String", "URL_SERVIDOR", "\"${urlTemperaturaQA.get()}\"")
+            buildConfigField("boolean", "TEMPERATURA_DIRECTA", "true")
+        }
         create("campo") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".campo"

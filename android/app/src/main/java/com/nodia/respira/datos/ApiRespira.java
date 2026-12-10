@@ -108,6 +108,14 @@ public class ApiRespira {
         base = u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
     }
 
+    static boolean admiteTemperaturaDirecta(String texto) {
+        try {
+            return Boolean.TRUE.equals(new JSONObject(texto).opt("temperatura_directa"));
+        } catch (org.json.JSONException e) {
+            return false;
+        }
+    }
+
     /** El servidor recibe únicamente el correo y responde sin identificar la cuenta. */
     public void solicitarRecuperacion(String email, Listo<ResultadoRecuperacion> hecho) {
         if (!destinoRecuperacionValido(base, BuildConfig.DEBUG)) {
@@ -257,7 +265,7 @@ public class ApiRespira {
                     String estado = d.optString("estado", Reglas.ESTADO_SIN_DATOS);
                     if ("reciente".equals(estado)) estado = Reglas.ESTADO_OK;
                     z.conDato(m, new Zona.Dato(numero(d, "valor"), estado, momento(d, "momento"),
-                            d.isNull("origen") ? "" : d.optString("origen")));
+                            d.isNull("origen") ? "" : d.optString("origen"), d.optBoolean("temperatura_directa")));
                 }
             }
             JSONObject m24 = o.optJSONObject("media_24h");
@@ -358,6 +366,11 @@ public class ApiRespira {
         if (origen != null) {
             s.origen = new String[origen.length()];
             for (int i = 0; i < origen.length(); i++) s.origen[i] = origen.isNull(i) ? null : origen.getString(i);
+        }
+        JSONArray directas = o.optJSONArray("temperatura_directa");
+        if (directas != null) {
+            s.temperaturaDirecta = new boolean[directas.length()];
+            for (int i = 0; i < directas.length(); i++) s.temperaturaDirecta[i] = directas.optBoolean(i);
         }
         JSONObject resumen = o.optJSONObject("resumen");
         if (resumen != null) {

@@ -24,6 +24,7 @@ return [
     // que enseñan «Sin datos» y «Antiguo»). Se marcan como 'simulado' y los
     // datos reales mandan sobre ellas. false = solo datos reales.
     'simulacion' => true,
+    'temperatura_directa' => false,
     // Opcional. Remitente de los correos (Plesk tiene que poder enviar desde él).
     // 'correo_remitente' => 'no-responder@tu-dominio',
     // Opcional y recomendado. Envío de correos (alta de trabajadores) con una cuenta de Gmail.
