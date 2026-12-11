@@ -85,6 +85,27 @@ class Logica extends Base {
     //     <--
     //     Text | Ausente | Error
     // --------------------------------------------------------------
+    const CERCA_M = 3000;
+
+    // --------------------------------------------------------------
+    // # A menos de CERCA_M del recuadro que contiene todas las zonas.
+    // lat: R, lng: R --> cercaDeLasZonas() --> B
+    // --------------------------------------------------------------
+    private function cercaDeLasZonas(float $lat, float $lng): bool {
+        $min = [INF, INF]; $max = [-INF, -INF];
+        foreach ($this->leerZonas() as $z) {
+            foreach ($z['poligonos'] as $anillos) {
+                foreach ($anillos[0] as $q) {
+                    $min = [min($min[0], $q[0]), min($min[1], $q[1])];
+                    $max = [max($max[0], $q[0]), max($max[1], $q[1])];
+                }
+            }
+        }
+        $dLat = self::CERCA_M / 111320;
+        $dLng = $dLat / max(0.1, cos(deg2rad($lat)));
+        return $lat >= $min[0] - $dLat && $lat <= $max[0] + $dLat && $lng >= $min[1] - $dLng && $lng <= $max[1] + $dLng;
+    }
+
     public function zonaDe(?float $lat, ?float $lng): ?string {
         if ($lat === null || $lng === null) {
             return null;
@@ -163,8 +184,8 @@ class Logica extends Base {
     // # El «portador» (para los puntos) NO lo dice el móvil: es quien tiene
     // # la sesión, y solo si de verdad lleva ese sensor (préstamo en curso
     // # o sensor de su servicio). Si no, la medición se guarda sin portador.
-    // # Solo se guardan mediciones válidas: con ubicación, dentro de una zona
-    // # y dentro del rango del sensor. Si no, DatosNoValidosException (400).
+    // # Solo se guardan mediciones válidas: con ubicación, dentro de una zona o a
+    // # menos de CERCA_M de alguna (entonces sin zona) y dentro del rango del sensor. Si no, DatosNoValidosException (400).
     // # NoEncontradoException (404) si el sensor no existe; null si es repetida.
     // # effects: consulta y modifica la base de datos; consulta el reloj inyectado.
     // + d: Registro, quien: Registro | Ausente
@@ -217,9 +238,11 @@ class Logica extends Base {
         if ($lat === null || $lng === null) {
             throw new DatosNoValidosException('lat y lng: la medición necesita la ubicación del móvil');
         }
+        // Fuera de parques y barrios se guarda sin zona (sale en el mapa de puntos, no en
+        // el historial de ninguna zona), pero solo cerca de ellas: lejos es un GPS erróneo.
         $zona = $this->zonaDe($lat, $lng);
-        if ($zona === null) {
-            throw new DatosNoValidosException('ubicación: está fuera de los parques y barrios de Respira');
+        if ($zona === null && !$this->cercaDeLasZonas($lat, $lng)) {
+            throw new DatosNoValidosException('ubicación: está fuera de los parques y barrios de Respira y de sus alrededores');
         }
 
         // La fila del nodo serializa los reenvíos concurrentes de un sensor.
@@ -498,14 +521,19 @@ class Logica extends Base {
         return intdiv($fin, 60000) * 60000;
     }
 
-    const CALOR_PASO_LAT = 0.0002;          // celda de unos 22 m en latitud
-    const CALOR_PASO_LNG = 0.00026;         // y unos 22 m en longitud a 39° N
+    const PUNTO_RADIO_M = 20;               // cada punto se pinta con un círculo de unos 20 m
+    const MINUTO_MS = 60000;
+    const FIN_RECORRIDO_MS = 600000;        // 10 min sin datos de un sensor: su recorrido ha terminado
     const CALOR_MAX_CELDAS = 6000;
 
     // --------------------------------------------------------------
-    // # Mapa de calor: medias por celda de unos 22 m de las últimas horas.
-    // # Privacidad: una celda solo sale si la midieron 2 sensores distintos o
-    // # si su última medición tiene más de 1 hora; nunca sale quién ni cuándo.
+    // # Mapa de puntos: un punto por minuto de cada recorrido TERMINADO de las últimas
+    // # horas, en la posición media de ese minuto y con la media de cada magnitud.
+    // # Un recorrido es la racha de mediciones de un sensor sin huecos de 10 min; está
+    // # terminado si su último dato tiene más de 10 min o la app avisó con «Terminar»
+    // # (nodo.fin_recorrido). Mientras se anda solo lo ve su dueño en la app.
+    // # Nunca sale quién, qué sensor ni a qué hora. Se sirve en /mapa-calor con la misma
+    // # forma (celdas) para que la web y la app no cambien de lectura.
     // # effects: consulta la base de datos; consulta el reloj inyectado.
     // + horas: N
     //     -->
@@ -516,37 +544,91 @@ class Logica extends Base {
     public function mapaCalor(int $horas = 24): array {
         $horas = max(1, min(168, $horas));
         $ahora = $this->ahora();
-        $hace1h = $ahora - self::HORA_MS;
-        $sl = self::CALOR_PASO_LAT;
-        $sg = self::CALOR_PASO_LNG;
-        $filas = $this->filas("SELECT ROUND(lat / $sl) AS gy, ROUND(lng / $sg) AS gx, tipo, origen,
-                AVG(valor) AS media, COUNT(*) AS n, COUNT(DISTINCT id_nodo) AS sensores, MAX(fecha_medicion) AS ultima
+        $filas = $this->filas("SELECT id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, origen
             FROM {$this->p}medicion WHERE fecha_medicion >= ? AND fecha_medicion <= ? AND temperatura_directa = 0
-            GROUP BY gy, gx, tipo, origen
-            ORDER BY gy, gx, tipo, CASE WHEN origen = 'real' THEN 0 ELSE 1 END", [self::fechaBD($ahora - $horas * self::HORA_MS), self::fechaBD($ahora)]);
+            ORDER BY id_nodo, fecha_medicion", [self::fechaBD($ahora - $horas * self::HORA_MS), self::fechaBD($ahora)]);
+        $fines = [];
+        foreach ($this->filas("SELECT codigo, fin_recorrido FROM {$this->p}nodo WHERE fin_recorrido IS NOT NULL") as $n) {
+            $fines[$n['codigo']] = self::msDeFechaBD($n['fin_recorrido']);
+        }
+        $puntos = [];
+        $racha = [];          // minutos del recorrido en curso del sensor que se está leyendo
+        $cerrar = function (array $racha, int $ultimo, string $nodo) use (&$puntos, $ahora, $fines) {
+            $terminado = $ultimo <= $ahora - self::FIN_RECORRIDO_MS || ($fines[$nodo] ?? 0) >= $ultimo;
+            if ($terminado) {
+                foreach ($racha as $m) $puntos[] = $m;
+            }
+        };
+        $previo = null;
+        $simulados = [];      // ya son pasado inventado: se publican siempre, un punto por zona y minuto
+        foreach ($filas as $f) {
+            $t = self::msDeFechaBD($f['fecha_medicion']);
+            $sim = $f['origen'] === 'simulado';
+            if ($sim) {
+                $k = intdiv($t, self::MINUTO_MS) . '|' . $f['zona_id'];
+                $simulados[$k] = $simulados[$k] ?? ['lat' => 0.0, 'lng' => 0.0, 'npos' => 0, 'suma' => [], 'cuenta' => [], 'sim' => true];
+                $m = &$simulados[$k];
+            } else {
+                $nuevo = $previo === null || $previo['nodo'] !== $f['id_nodo'] || $t - $previo['t'] >= self::FIN_RECORRIDO_MS;
+                if ($nuevo && $previo !== null) {
+                    $cerrar($racha, $previo['t'], $previo['nodo']);
+                    $racha = [];
+                }
+                $k = intdiv($t, self::MINUTO_MS);
+                $racha[$k] = $racha[$k] ?? ['lat' => 0.0, 'lng' => 0.0, 'npos' => 0, 'suma' => [], 'cuenta' => [], 'sim' => false];
+                $previo = ['nodo' => $f['id_nodo'], 't' => $t];
+                $m = &$racha[$k];
+            }
+            $m['lat'] += (float) $f['lat'];
+            $m['lng'] += (float) $f['lng'];
+            $m['npos']++;
+            $m['suma'][$f['tipo']] = ($m['suma'][$f['tipo']] ?? 0) + (float) $f['valor'];
+            $m['cuenta'][$f['tipo']] = ($m['cuenta'][$f['tipo']] ?? 0) + 1;
+            unset($m);
+        }
+        if ($previo !== null) {
+            $cerrar($racha, $previo['t'], $previo['nodo']);
+        }
+        array_push($puntos, ...array_values($simulados));
         $celdas = [];
         $simulado = false;
-        foreach ($filas as $f) {
-            if ((int) $f['sensores'] < 2 && self::msDeFechaBD($f['ultima']) > $hace1h) {
-                continue;   // un solo sensor y reciente: podría seguir a quien lo lleva
+        foreach ($puntos as $m) {
+            $c = ['lat' => round($m['lat'] / $m['npos'], 6), 'lng' => round($m['lng'] / $m['npos'], 6),
+                'o3' => null, 'temp' => null, 'ruido' => null, 'no2' => null, 'so2' => null, 'co' => null, 'n' => $m['npos']];
+            foreach ($m['suma'] as $tipo => $suma) {
+                $c[$tipo] = round($suma / $m['cuenta'][$tipo], self::DECIMALES[$tipo] ?? 1);
             }
-            $k = (int) $f['gy'] . ':' . (int) $f['gx'];
-            if (!isset($celdas[$k])) {
-                $celdas[$k] = ['lat' => round((int) $f['gy'] * $sl, 6), 'lng' => round((int) $f['gx'] * $sg, 6),
-                    'o3' => null, 'temp' => null, 'ruido' => null, 'no2' => null, 'so2' => null, 'co' => null, 'n' => 0];
-            }
-            // Como en zonas y series: se prefiere el dato real publicable, sin mezclar orígenes.
-            if (isset($celdas[$k][$f['tipo']])) continue;
-            $celdas[$k][$f['tipo']] = round((float) $f['media'], self::DECIMALES[$f['tipo']] ?? 1);
-            $celdas[$k]['n'] += (int) $f['n'];
-            $simulado = $simulado || $f['origen'] === 'simulado';
+            $simulado = $simulado || $m['sim'];
+            $celdas[] = $c;
         }
+        // Los más recientes primero: si hay demasiados, se recortan los antiguos.
+        $celdas = array_reverse($celdas);
         return [
             'horas' => $horas,
-            'celda_m' => 22,
+            'tipo' => 'minutos',
+            'celda_m' => self::PUNTO_RADIO_M,
             'simulado' => $simulado,
-            'celdas' => array_slice(array_values($celdas), 0, self::CALOR_MAX_CELDAS),
+            'celdas' => array_slice($celdas, 0, self::CALOR_MAX_CELDAS),
         ];
+    }
+
+    // --------------------------------------------------------------
+    // # La app avisa de que su recorrido ha terminado: desde ahora sus puntos se publican.
+    // # Solo quien lleva el sensor (préstamo en curso o sensor de su servicio).
+    // # effects: consulta y modifica la base de datos; consulta el reloj inyectado.
+    // + quien: Registro | Ausente, nodo: Text --> terminarRecorrido() --> Registro | Error
+    // --------------------------------------------------------------
+    public function terminarRecorrido(?array $quien, string $nodo): array {
+        $nodo = strtoupper(trim($nodo));
+        if ($quien === null) {
+            throw new NoAutorizadoException('Inicia sesión para terminar el recorrido.');
+        }
+        $ahora = $this->ahora();
+        if (!preg_match('/^RSP-[A-Z0-9]{4}$/', $nodo) || $this->portadorDe($quien, $nodo, $ahora) === null) {
+            throw new DatosNoValidosException('nodo: no llevas ese sensor', 'nodo');
+        }
+        $this->ejecutar("UPDATE {$this->p}nodo SET fin_recorrido = ? WHERE codigo = ?", [self::fechaBD($ahora), $nodo]);
+        return ['ok' => true];
     }
 
     // 24 h, 7 d o 30 d, o rango de fechas civiles UTC de hasta 90 días

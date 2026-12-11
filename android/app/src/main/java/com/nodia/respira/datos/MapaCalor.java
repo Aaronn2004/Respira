@@ -8,12 +8,12 @@ import java.util.Collections;
 import java.util.List;
 
 // ==============================================================
-// MapaCalor: medias de las últimas horas en celdas de unos 22 m
-// (GET /mapa-calor). Es la misma respuesta que pinta la web, con la
+// MapaCalor: un punto por minuto de los recorridos terminados de las
+// últimas horas, con un círculo de unos 20 m (GET /mapa-calor). Es la misma respuesta que pinta la web, con la
 // misma escala de color, para que app y web enseñen lo mismo.
 // ==============================================================
 public final class MapaCalor {
-    public static final int RADIO_M = 22;
+    public static final int RADIO_M = 20;
     public static final MapaCalor VACIO = new MapaCalor(24, false, Collections.emptyList());
 
     public static final class Celda {

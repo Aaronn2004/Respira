@@ -242,9 +242,9 @@ const TIPOS_ZONA={parque:['Parque','Parques y plazas'],playa:['Playa','Playas']}
  * -------------------------------------------------------------- */
 const byZ=id=>ZONAS.find(z=>z.id===id);
 /* --------------------------------------------------------------
- * # Mapa de calor: medias por celda de unos 22 m (API /mapa-calor).
- * # Sin API se generan celdas simuladas alrededor de las zonas y por
- * # recorridos por Gandia, para el prototipo.
+ * # Mapa de puntos: un punto por minuto de los recorridos terminados, con
+ * # un círculo de 20 m (API /mapa-calor). Sin API se generan puntos simulados
+ * # alrededor de las zonas y por recorridos por Gandia, para el prototipo.
  * -------------------------------------------------------------- */
 let CALOR={celdas:[],simulado:false,horas:24,version:0};
 /* --------------------------------------------------------------
@@ -724,7 +724,7 @@ function vMapa(){
      <div class="mapa-leyenda" aria-label="Leyenda">
       <strong>${sensores?(S.mag==='gen'?'Estado general':MAG[S.mag].n+' · '+MAG[S.mag].u):'Intensidad percibida'}</strong>
       ${sensores&&calor().celdas.length?`<span class="mapa-calor-escala" aria-label="Escala de color: de Bajo a Alto"><span>Bajo</span><i></i><span>Alto</span></span>
-      <span class="hint">Media de ${calor().horas} h en círculos de 22 m · toca el mapa para ver el valor</span>`:`
+      <span class="hint">Cada punto: un minuto de los recorridos terminados (últimas ${calor().horas} h), con 20 m alrededor · tócalo para ver el valor</span>`:`
       <span><i class="mapa-punto gm-bajo"></i>${sensores?'Bajo':nivelesComunidad[0]}</span>
       <span><i class="mapa-punto gm-medio"></i>${sensores?'Medio':nivelesComunidad[1]}</span>
       <span><i class="mapa-punto gm-alto"></i>${sensores?'Alto':nivelesComunidad[2]}</span>

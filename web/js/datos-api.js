@@ -139,7 +139,7 @@
      * -------------------------------------------------------------- */
     aplicar: zonas => R().actualizarZonas(zonas) },
     calor: { ruta: '/mapa-calor?horas=24', objeto: true, /* --------------------------------------------------------------
-     * # Medias por celda de unos 22 m; un servidor sin esta ruta deja el mapa por zonas.
+     * # Un punto por minuto de los recorridos terminados (20 m); un servidor sin esta ruta deja el mapa por zonas.
      * -   datos: Datos
      *     -->
      *         aplicar() --x

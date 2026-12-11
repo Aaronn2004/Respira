@@ -9,9 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.location.Location;
 import android.location.LocationListener;
@@ -42,6 +40,7 @@ import com.google.android.gms.maps.SupportMapFragment;
 import com.google.android.gms.maps.model.BitmapDescriptor;
 import com.google.android.gms.maps.model.BitmapDescriptorFactory;
 import com.google.android.gms.maps.model.CameraPosition;
+import com.google.android.gms.maps.model.CircleOptions;
 import com.google.android.gms.maps.model.Dash;
 import com.google.android.gms.maps.model.Gap;
 import com.google.android.gms.maps.model.LatLng;
@@ -481,10 +480,11 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                     : !general && magnitud.simulada ? "Gas simulado: el nodo de Respira no lo mide"
                     : simulados ? "Incluye mediciones simuladas" : "Cortes orientativos de Respira";
             if (!repo.calor().celdas.isEmpty()) {
-                nota = "Colores del mapa: media de " + repo.calor().horas + " h en círculos de " + MapaCalor.RADIO_M
-                        + " m · toca el mapa para ver el valor" + (repo.calor().simulado ? " · incluye simuladas" : "")
+                nota = "Puntos: cada minuto de los recorridos terminados (últimas " + repo.calor().horas + " h), con "
+                        + MapaCalor.RADIO_M + " m alrededor · toca uno para ver el valor" + (repo.calor().simulado ? " · incluye simuladas" : "")
                         + "\nEtiquetas: última hora por zona";
             }
+            if (!repo.ruta().isEmpty()) nota += "\nLínea: tu recorrido de hoy con tus mediciones (solo lo ves tú)";
             leyenda.setText(leyenda(general ? "Estado general · última hora"
                     : magnitud.nombre + " (" + magnitud.unidad + ") · última hora", nota, true));
             Recorrido r = repo.recorrido();
@@ -591,7 +591,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         if (mapa == null || !isAdded()) return;
         StringBuilder firma = new StringBuilder(capaComunidad + ":" + general + ":" + magnitud + ":"
                 + filtroPercepcion + ":" + zonaSeleccionada + ":" + System.identityHashCode(repo.calor())
-                + ":ruta" + repo.ruta().size());
+                + ":ruta" + firmaRuta(repo.ruta()));
         if (capaComunidad) {
             for (Percepcion p : repo.percepciones()) {
                 firma.append('|').append(p.id).append(':').append(p.tipo).append(':').append(p.nivel)
@@ -756,7 +756,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         ScrollView sv = new ScrollView(c);
         LinearLayout col = Ui.columna(c);
         sv.addView(col);
-        Ui.titulo(col, "Media de " + calor.horas + " h");
+        Ui.titulo(col, "Un minuto de un recorrido");
         LinearLayout card = Ui.tarjeta(col);
         for (Magnitud m : Magnitud.values()) {
             Double v = celda.valor(m);
@@ -765,8 +765,8 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             LinearLayout f = Ui.fila(card, m.nombre + " · " + m.formatear(v) + " " + m.unidad, null, null);
             Ui.insignia(f, n.nombre, n);
         }
-        Ui.nota(col, "Zona de unos " + MapaCalor.RADIO_M + " m · " + celda.n + " mediciones"
-                + (calor.simulado ? " · incluye simuladas" : "") + ". Solo se publica si la han medido dos sensores o pasó más de una hora.");
+        Ui.nota(col, "Media de ese minuto en unos " + MapaCalor.RADIO_M + " m · " + celda.n + " mediciones"
+                + (calor.simulado ? " · incluye simuladas" : "") + ". Sale cuando el recorrido ha terminado, sin decir quién ni a qué hora.");
         Ui.boton(col, "¿Qué significan estos valores?", Ui.BOTON_TEXTO,
                 x -> TextoActivity.abrir(c, TextoActivity.GUIA));
         hoja.setContentView(sv);
@@ -811,9 +811,17 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                     cv = new Canvas(bmp);
                 }
                 int col = MapaCalor.color(t, bajo, medio, alto) & 0xFFFFFF;
-                p.setShader(new RadialGradient(px, py, r, new int[]{0xB8000000 | col, 0x80000000 | col, col},
-                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+                // Buffer de 20 m alrededor del punto del minuto, con el punto en el centro.
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x52000000 | col);
                 cv.drawCircle(px, py, r, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1f, r * 0.06f));
+                p.setColor(0x99000000 | col);
+                cv.drawCircle(px, py, r, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF000000 | col);
+                cv.drawCircle(px, py, Math.max(2.5f, r * 0.16f), p);
             }
             if (bmp == null) return TileProvider.NO_TILE;
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
@@ -920,17 +928,63 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     // --------------------------------------------------------------
     // --------------------------------------------------------------
     // # Ruta del recorrido de hoy: solo la ve su dueño, en este móvil; no se publica.
-    // # effects: dibuja una línea en el mapa.
+    // # Cada tramo lleva el color del nivel medido al llegar a ese punto (magnitud del chip o
+    // # «General»), así el recorrido se va pintando mientras se anda, sin esperar al mapa de calor
+    // # (que solo publica una celda si la midieron dos sensores o pasó una hora).
+    // # effects: dibuja líneas en el mapa.
     //     dibujarRuta() -->
     // --------------------------------------------------------------
     private void dibujarRuta() {
         List<double[]> ruta = repo.ruta();
-        if (ruta.size() < 2) return;
+        if (ruta.isEmpty()) return;
         Context c = requireContext();
-        PolylineOptions linea = new PolylineOptions().width(Ui.dp(c, 5)).color(Ui.color(c, R.color.primario))
-                .zIndex(6).startCap(new RoundCap()).endCap(new RoundCap()).jointType(JointType.ROUND);
-        for (double[] p : ruta) linea.add(new LatLng(p[0], p[1]));
-        mapa.addPolyline(linea);
+        // Borde blanco debajo para que el color se lea sobre el mapa y sobre el calor.
+        PolylineOptions fondo = new PolylineOptions().width(Ui.dp(c, 9)).color(0xFFFFFFFF).zIndex(6)
+                .startCap(new RoundCap()).endCap(new RoundCap()).jointType(JointType.ROUND);
+        for (double[] p : ruta) fondo.add(new LatLng(p[0], p[1]));
+        if (ruta.size() > 1) mapa.addPolyline(fondo);
+        // Un trozo de línea por cada racha de puntos con el mismo nivel.
+        int i = 0;
+        while (i < ruta.size() - 1) {
+            Nivel n = nivelPunto(ruta.get(i + 1));
+            PolylineOptions tramo = new PolylineOptions().width(Ui.dp(c, 6)).color(Ui.color(c, n.color)).zIndex(7)
+                    .startCap(new RoundCap()).endCap(new RoundCap()).jointType(JointType.ROUND)
+                    .add(new LatLng(ruta.get(i)[0], ruta.get(i)[1]));
+            int j = i + 1;
+            while (j < ruta.size() && nivelPunto(ruta.get(j)) == n) {
+                tramo.add(new LatLng(ruta.get(j)[0], ruta.get(j)[1]));
+                j++;
+            }
+            mapa.addPolyline(tramo);
+            i = j - 1;
+        }
+        // Punto actual: dónde va el sensor ahora, con el color de la última lectura.
+        double[] u = ruta.get(ruta.size() - 1);
+        mapa.addCircle(new CircleOptions().center(new LatLng(u[0], u[1])).radius(6).zIndex(8)
+                .fillColor(Ui.color(c, nivelPunto(u).color)).strokeColor(0xFFFFFFFF).strokeWidth(Ui.dp(c, 2)));
+    }
+
+    // --------------------------------------------------------------
+    // # Nivel de un punto de la ruta con el filtro actual. «General» = media de niveles,
+    // # igual que Zona.nivelGeneral(). Los gases simulados no los mide el sensor: sin datos.
+    // punto: [R] --> nivelPunto() --> Nivel
+    // --------------------------------------------------------------
+    private Nivel nivelPunto(double[] punto) {
+        if (!general) return magnitud.simulada ? Nivel.NINGUNO : magnitud.nivel(Recorrido.valor(punto, magnitud.id));
+        int suma = 0, cantidad = 0;
+        for (Magnitud m : Magnitud.delNodo()) {
+            Nivel n = m.nivel(Recorrido.valor(punto, m.id));
+            if (n != Nivel.NINGUNO) { suma += n.ordinal(); cantidad++; }
+        }
+        return cantidad == 0 ? Nivel.NINGUNO : Nivel.values()[(int) Math.round(suma / (double) cantidad)];
+    }
+
+    // --------------------------------------------------------------
+    // # Cambia si crece la ruta o si llega una lectura nueva al último punto.
+    // ruta: [[R]] --> firmaRuta() --> Text
+    // --------------------------------------------------------------
+    private static String firmaRuta(List<double[]> ruta) {
+        return ruta.size() + (ruta.isEmpty() ? "" : Arrays.toString(ruta.get(ruta.size() - 1)));
     }
 
     private void nuevaPercepcion() {

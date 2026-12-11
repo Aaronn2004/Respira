@@ -105,7 +105,7 @@ class Puntos extends Base {
         $fin = $hastaMs ?? self::inicioDia(self::sumarDias($dia, 1));
         // Un punto por anuncio (las 3 magnitudes de un mismo instante llegan juntas)
         $filas = $this->filas("SELECT m.fecha_medicion AS medida_en, m.lat, m.lng, z.tipo AS tipo_zona, z.nombre AS nombre_zona
-            FROM {$this->p}medicion m JOIN {$this->p}zona z ON z.id = m.zona_id
+            FROM {$this->p}medicion m LEFT JOIN {$this->p}zona z ON z.id = m.zona_id
             WHERE m.portador_id = ? AND m.fecha_medicion >= ? AND m.fecha_medicion < ?
             ORDER BY m.fecha_medicion", [$usuarioId, self::fechaBD($ini), self::fechaBD($fin)]);
         $puntos = [];

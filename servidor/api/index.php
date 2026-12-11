@@ -228,6 +228,9 @@ try {
     if ($metodo === 'GET' && $ruta === '/zonas') {
         responder(200, $logica->zonas());
     }
+    if ($metodo === 'POST' && $ruta === '/recorridos/fin') {
+        responder(200, $logica->terminarRecorrido($yo, (string) ($c['nodo'] ?? '')));
+    }
     if ($metodo === 'GET' && $ruta === '/mapa-calor') {
         responder(200, $logica->mapaCalor((int) ($_GET['horas'] ?? 24)));
     }

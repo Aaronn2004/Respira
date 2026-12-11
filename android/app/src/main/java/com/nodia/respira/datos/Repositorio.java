@@ -486,6 +486,7 @@ public final class Repositorio {
     public void anotarUltimoValor(String magnitud, double valor) {
         synchronized (this) {
             ultimosValores.put(magnitud, valor);
+            if (recorrido != null && recorrido.enCurso()) recorrido.medir(magnitud, valor);
         }
         cambio();
     }
@@ -518,7 +519,9 @@ public final class Repositorio {
     //   [[R]]
     // --------------------------------------------------------------
     public synchronized List<double[]> ruta() {
-        return recorrido == null ? new ArrayList<>() : new ArrayList<>(recorrido.ruta);
+        List<double[]> copia = new ArrayList<>();
+        if (recorrido != null) for (double[] p : recorrido.ruta) copia.add(p.clone());
+        return copia;
     }
 
     public synchronized Double ultimoValor(String magnitud) {
@@ -1641,10 +1644,23 @@ public final class Repositorio {
     //     terminarRecorrido() -->
     // --------------------------------------------------------------
     public void terminarRecorrido() {
+        String codigo = null, t;
         synchronized (this) {
             if (recorrido != null) {
+                if (recorrido.enCurso()) codigo = recorrido.codigo;
                 recorrido.estado = Recorrido.TERMINADO;
             }
+            t = token;
+        }
+        // Avisa al servidor: desde ahora el recorrido sale en el mapa de todos (un punto por
+        // minuto). Si falla, el servidor lo da por terminado tras 10 min sin mediciones.
+        if (codigo != null && t != null) {
+            try {
+                api.pedir("POST", "/recorridos/fin", new JSONObject().put("nodo", codigo), t, new ApiRespira.Respuesta() {
+                    @Override public void ok(String cuerpo) { refrescar(true); }
+                    @Override public void error(ApiRespira.Error e) { }
+                });
+            } catch (JSONException ignorado) { }
         }
         refrescar(true);
         cambio();
@@ -1980,7 +1996,11 @@ public final class Repositorio {
     // --------------------------------------------------------------
     private static JSONArray rutaJSON(List<double[]> ruta) throws JSONException {
         JSONArray a = new JSONArray();
-        for (double[] p : ruta) a.put(new JSONArray().put(p[0]).put(p[1]));
+        for (double[] p : ruta) {
+            JSONArray q = new JSONArray();
+            for (double v : p) q.put(Double.isNaN(v) ? JSONObject.NULL : v);   // JSON no admite NaN
+            a.put(q);
+        }
         return a;
     }
 
@@ -2123,7 +2143,9 @@ public final class Repositorio {
             JSONArray ruta = r.optJSONArray("ruta");
             for (int i = 0; ruta != null && i < ruta.length(); i++) {
                 JSONArray p = ruta.getJSONArray(i);
-                recorrido.ruta.add(new double[]{p.getDouble(0), p.getDouble(1)});
+                double[] punto = {p.getDouble(0), p.getDouble(1), Double.NaN, Double.NaN, Double.NaN};
+                for (int k = 2; k < punto.length && k < p.length(); k++) punto[k] = p.optDouble(k, Double.NaN);
+                recorrido.ruta.add(punto);
             }
         }
     }
