@@ -256,7 +256,6 @@ public class ZonaActivity extends AppCompatActivity {
         ayuda.setContentDescription("Información de la gráfica y cómo consultarla");
         String avisoOrigen = PresentacionGrafica.avisoOrigen(serie);
         if (!avisoOrigen.isEmpty()) Ui.nota(card, avisoOrigen);
-        if (serie.tieneTemperaturaDirecta()) Ui.nota(card, "Incluye temperatura DHT11.");
         if (java.util.Arrays.stream(serie.aprox).anyMatch(java.util.Objects::nonNull))
             Ui.nota(card, "Puntos: interpolaciones, no mediciones.");
         if (java.util.Arrays.stream(serie.valores).anyMatch(java.util.Objects::isNull))

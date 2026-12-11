@@ -32,7 +32,6 @@ import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 
 import com.nodia.respira.R;
-import com.nodia.respira.BuildConfig;
 import com.nodia.respira.datos.Recorrido;
 import com.nodia.respira.datos.Repositorio;
 import com.nodia.respira.datos.Usuario;
@@ -94,7 +93,7 @@ public class ServicioEscuharBeacons extends Service {
 
     private final Handler principal = new Handler(Looper.getMainLooper());
     private ConexionCampo conexionCampo;
-    private boolean recibeTemperaturaDirecta;
+    private boolean recibeTemperaturaCampo;
     private String propietario;
     private String modoSolicitado;
     private long inicioEscucha, ultimaRecepcion;
@@ -230,10 +229,10 @@ public class ServicioEscuharBeacons extends Service {
         cerrarConexionCampo();
         recorridoCampo = enCampo ? intent.getLongExtra(EXTRA_RECORRIDO_CAMPO, 0) : 0;
         codigoSensor = enCampo ? MedicionCampo.NODO : r != null ? r.codigo : null;
-        recibeTemperaturaDirecta = BuildConfig.TEMPERATURA_DIRECTA && MODO_NUESTRO.equals(modo)
+        recibeTemperaturaCampo = MODO_NUESTRO.equals(modo)
                 && MedicionCampo.NODO.equals(codigoSensor);
         if (enCampo) conexionCampo = new ConexionCampo(this, principal, this::guardarCampo);
-        if (recibeTemperaturaDirecta) conexionCampo = new ConexionCampo(this, principal, this::recibirTemperaturaDirecta);
+        if (recibeTemperaturaCampo) conexionCampo = new ConexionCampo(this, principal, this::recibirTemperaturaCampo);
         uuidBuscado = codigoSensor != null ? Medicion.uuidDelSensor(codigoSensor) : null;
         modoSolicitado = modo;
 
@@ -529,7 +528,7 @@ public class ServicioEscuharBeacons extends Service {
         };
 
         ScanSettings.Builder ajustes = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY);
-        List<ScanFilter> filtros = MODO_CAMPO.equals(modo) || recibeTemperaturaDirecta
+        List<ScanFilter> filtros = MODO_CAMPO.equals(modo) || recibeTemperaturaCampo
                 ? Collections.singletonList(filtroIBeacon(uuidBuscado)) : null;
         try {
             elEscaner.startScan(filtros, ajustes.build(), elCallbackDelEscaner);
@@ -586,11 +585,11 @@ public class ServicioEscuharBeacons extends Service {
             }
             return;
         }
-        if (recibeTemperaturaDirecta && trama.getTipoMedicion() == MedicionCampo.TEMPERATURA) {
+        if (recibeTemperaturaCampo && trama.getTipoMedicion() == MedicionCampo.TEMPERATURA) {
             MedicionCampo dato = MedicionCampo.desdeTrama(trama);
             if (dato != null) {
                 conexionCampo.conectar(resultado);
-                recibirTemperaturaDirecta(dato, resultado.getRssi());
+                recibirTemperaturaCampo(dato, resultado.getRssi());
             }
             return;
         }
@@ -599,9 +598,9 @@ public class ServicioEscuharBeacons extends Service {
         guardarRecorrido(medicion, trama.getTipoMedicion(), trama.getContador(), resultado.getRssi(), ahora);
     }
 
-    private void recibirTemperaturaDirecta(MedicionCampo dato, int rssi) {
+    private void recibirTemperaturaCampo(MedicionCampo dato, int rssi) {
         long ahora = System.currentTimeMillis();
-        Medicion medicion = Medicion.desdeTemperaturaDirecta(dato, ahora);
+        Medicion medicion = Medicion.desdeTemperaturaCampo(dato, ahora);
         if (medicion == null) return;
         ultimaRecepcion = ahora;
         guardarRecorrido(medicion, dato.tipo, dato.contador, rssi, ahora);

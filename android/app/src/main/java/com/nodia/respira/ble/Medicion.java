@@ -32,7 +32,6 @@ public class Medicion {
     private Integer precision;
     private Integer rssi;
     private String portador;
-    private boolean temperaturaDirecta;
 
     // --------------------------------------------------------------
     // + nodo: Text, magnitud: Text, valor: R, contador: Z, medida_en: Z
@@ -47,11 +46,9 @@ public class Medicion {
         this.medidaEn = medidaEn;
     }
 
-    static Medicion desdeTemperaturaDirecta(MedicionCampo lectura, long ahora) {
+    static Medicion desdeTemperaturaCampo(MedicionCampo lectura, long ahora) {
         if (lectura == null || lectura.tipo != MedicionCampo.TEMPERATURA) return null;
-        Medicion m = new Medicion(MedicionCampo.NODO, "temp", lectura.valor, lectura.contador, ahora);
-        m.temperaturaDirecta = true;
-        return m;
+        return new Medicion(MedicionCampo.NODO, "temp", lectura.valor, lectura.contador, ahora);
     }
 
     // --------------------------------------------------------------
@@ -152,7 +149,7 @@ public class Medicion {
     public String toJSON() {
         StringBuilder sb = new StringBuilder();
         sb.append(String.format(Locale.US, "{\"nodo\":\"%s\",\"magnitud\":\"%s\",\"valor\":%s,\"contador\":%d,\"medida_en\":%d",
-                nodo, temperaturaDirecta ? "temp_directa" : magnitud, Double.toString(valor), contador, medidaEn));
+                nodo, magnitud, Double.toString(valor), contador, medidaEn));
         if (lat != null && lng != null) {
             sb.append(String.format(Locale.US, ",\"lat\":%.6f,\"lng\":%.6f", lat, lng));
             if (precision != null) {

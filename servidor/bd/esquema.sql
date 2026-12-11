@@ -186,7 +186,6 @@ CREATE TABLE medicion (
   zona_id         VARCHAR(32)  NULL COMMENT 'la calcula el servidor (en que area cae el punto). NULL: calle cerca de las zonas',
   portador_id     VARCHAR(8)   NULL COMMENT 'quien llevaba el sensor (puntos). NULL: nadie con sesion lo llevaba. Nunca se publica',
   origen          ENUM('real','simulado') NOT NULL DEFAULT 'real',
-  temperatura_directa TINYINT(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   KEY medicion_zona (zona_id, tipo, fecha_medicion),
   KEY medicion_nodo (id_nodo, tipo, fecha_medicion),

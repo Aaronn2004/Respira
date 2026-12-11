@@ -241,7 +241,6 @@
     const avisos = (eventos.avisos ?? []).map(lectura).filter(a => Number.isFinite(a.momento) && Number.isFinite(a.valor));
     return {
       observados: valores, estimados: aprox, origen, inicio, fin, paso, alertas, picos, avisos,
-      temperaturaDirecta: valores.map((_, i) => datos.temperatura_directa?.[i] === true),
       estadisticas: { min: estadisticas.minimo, media: estadisticas.media, max: estadisticas.maximo,
         horasSinDatos: estadisticas.horas_sin_datos },
     };

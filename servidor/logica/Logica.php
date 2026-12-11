@@ -21,11 +21,6 @@ require_once __DIR__ . '/Flota.php';
 // Base <--- Logica
 class Logica extends Base {
 
-    public function __construct(PDO $bd, string $prefijo = '', ?callable $reloj = null,
-                                private bool $admitirTemperaturaDirecta = false) {
-        parent::__construct($bd, $prefijo, $reloj);
-    }
-
     // Magnitudes y rango que puede devolver cada sensor. Fuera de rango
     // el dato se guarda como NO válido (no cuenta en las medias).
     const MAGNITUDES = ['o3', 'temp', 'ruido'];
@@ -202,13 +197,8 @@ class Logica extends Base {
             throw new DatosNoValidosException('nodo: tiene que ser RSP- y 4 letras o números');
         }
         $magnitud = $d['magnitud'] ?? (isset($d['tipo']) ? (self::TIPO_BEACON[(int) $d['tipo']] ?? null) : null);
-        $directa = $magnitud === 'temp_directa';
-        if ($directa) {
-            if (!$this->admitirTemperaturaDirecta || $nodo !== 'RSP-4F7K' || $quien === null) {
-                throw new DatosNoValidosException('La temperatura directa requiere una cuenta y un sensor habilitado.');
-            }
-            $magnitud = 'temp';
-        }
+        // Las APK anteriores y su cola persistente pueden seguir enviando este nombre.
+        if ($magnitud === 'temp_directa') $magnitud = 'temp';
         if (!in_array($magnitud, self::MAGNITUDES, true)) {
             throw new DatosNoValidosException('magnitud: tiene que ser o3, temp o ruido (o tipo 11, 12 o 13)');
         }
@@ -247,7 +237,7 @@ class Logica extends Base {
 
         // La fila del nodo serializa los reenvíos concurrentes de un sensor.
         try {
-            $id = $this->transaccion(function () use ($nodo, $magnitud, $valor, $medidaEn, $lat, $lng, $zona, $quien, $directa) {
+            $id = $this->transaccion(function () use ($nodo, $magnitud, $valor, $medidaEn, $lat, $lng, $zona, $quien) {
                 $bloqueo = $this->bd->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
                 $n = $this->fila("SELECT estado FROM {$this->p}nodo WHERE codigo = ?" . $bloqueo, [$nodo]);
                 if ($n === null) {
@@ -257,21 +247,18 @@ class Logica extends Base {
                     throw new DatosNoValidosException("El sensor $nodo está dado de baja");
                 }
                 $portador = $this->portadorDe($quien, $nodo, $medidaEn);
-                if ($directa && $portador === null) {
-                    throw new DatosNoValidosException('La temperatura directa requiere un préstamo vigente.');
-                }
                 $repetida = $this->valor("SELECT id FROM {$this->p}medicion
                     WHERE id_nodo = ? AND tipo = ? AND valor = ? AND origen = 'real'
-                    AND temperatura_directa = ? AND fecha_medicion BETWEEN ? AND ? LIMIT 1",
-                    [$nodo, $magnitud, $valor, (int) $directa, self::fechaBD($medidaEn - self::VENTANA_REPETIDA_MS),
+                    AND fecha_medicion BETWEEN ? AND ? LIMIT 1",
+                    [$nodo, $magnitud, $valor, self::fechaBD($medidaEn - self::VENTANA_REPETIDA_MS),
                         self::fechaBD($medidaEn + self::VENTANA_REPETIDA_MS)]);
                 if ($repetida !== null) {
                     return null;
                 }
                 $this->ejecutar("INSERT INTO {$this->p}medicion
-                    (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, portador_id, origen, temperatura_directa)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'real', ?)",
-                    [$nodo, $magnitud, $valor, self::fechaBD($medidaEn), $lat, $lng, $zona, $portador, (int) $directa]);
+                    (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, portador_id, origen)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'real')",
+                    [$nodo, $magnitud, $valor, self::fechaBD($medidaEn), $lat, $lng, $zona, $portador]);
                 $id = (int) $this->bd->lastInsertId();
                 $dia = self::diaLocal($medidaEn);
                 if ($portador !== null && $dia < self::diaLocal($this->ahora())) {
@@ -285,10 +272,8 @@ class Logica extends Base {
         if ($id === null) {
             return null;
         }
-        $medicion = ['id' => $id, 'nodo' => $nodo, 'magnitud' => $magnitud, 'valor' => $valor, 'zona' => $zona,
+        return ['id' => $id, 'nodo' => $nodo, 'magnitud' => $magnitud, 'valor' => $valor, 'zona' => $zona,
             'valida' => true, 'motivo' => null, 'medida_en' => self::fechaISO($medidaEn)];
-        if ($directa) $medicion['temperatura_directa'] = true;
-        return $medicion;
     }
 
     // --------------------------------------------------------------
@@ -372,12 +357,12 @@ class Logica extends Base {
         $hasta = self::fechaBD($ahora);
         $ultimaHora = self::fechaBD($ahora - self::HORA_MS);
         $ultimas24h = self::fechaBD($ahora - self::DIA_MS);
-        $stDia = $this->bd->prepare("SELECT tipo, origen, temperatura_directa, MAX(fecha_medicion) AS ultima, AVG(valor) AS media
+        $stDia = $this->bd->prepare("SELECT tipo, origen, MAX(fecha_medicion) AS ultima, AVG(valor) AS media
             FROM {$this->p}medicion WHERE zona_id = ? AND fecha_medicion >= ? AND fecha_medicion <= ?
-            GROUP BY tipo, origen, temperatura_directa");
+            GROUP BY tipo, origen");
         $stHora = $this->bd->prepare("SELECT AVG(valor) AS media, MIN(valor) AS minimo, COUNT(*) AS n
             FROM {$this->p}medicion WHERE zona_id = ? AND tipo = ? AND origen = ?
-            AND temperatura_directa = ? AND fecha_medicion >= ? AND fecha_medicion <= ?");
+            AND fecha_medicion >= ? AND fecha_medicion <= ?");
         $out = [];
         foreach ($this->leerZonas() as $zona) {
             $fila = [
@@ -390,13 +375,13 @@ class Logica extends Base {
             $stDia->execute([$zona['id'], $ultimas24h, $hasta]);
             $porOrigen = [];
             foreach ($stDia->fetchAll(PDO::FETCH_ASSOC) as $dato) {
-                $porOrigen[$dato['tipo']][(int) $dato['temperatura_directa'] ? 'directa' : $dato['origen']] = $dato;
+                $porOrigen[$dato['tipo']][$dato['origen']] = $dato;
             }
             $origenes = [];
             foreach (self::TODAS as $magnitud) {
                 $fila[$magnitud] = $fila['mejor'][$magnitud] = $fila['media_24h'][$magnitud] = null;
                 $detalle = ['valor' => null, 'estado' => 'sin_datos', 'momento' => null, 'origen' => null];
-                $dato = $porOrigen[$magnitud]['real'] ?? $porOrigen[$magnitud]['directa'] ?? $porOrigen[$magnitud]['simulado'] ?? null;
+                $dato = $porOrigen[$magnitud]['real'] ?? $porOrigen[$magnitud]['simulado'] ?? null;
                 if ($dato !== null) {
                     $momento = self::msDeFechaBD($dato['ultima']);
                     // La lectura justo en el corte queda en la última hora.
@@ -404,7 +389,7 @@ class Logica extends Base {
                     [$desde, $fin] = $reciente
                         ? [$ultimaHora, $hasta]
                         : [self::fechaBD($momento - self::HORA_MS), $dato['ultima']];
-                    $stHora->execute([$zona['id'], $magnitud, $dato['origen'], (int) $dato['temperatura_directa'], $desde, $fin]);
+                    $stHora->execute([$zona['id'], $magnitud, $dato['origen'], $desde, $fin]);
                     $hora = $stHora->fetch(PDO::FETCH_ASSOC);
                     $stHora->closeCursor();
                     $dec = self::DECIMALES[$magnitud];
@@ -419,7 +404,6 @@ class Logica extends Base {
                         'valor' => $valor, 'estado' => $reciente ? 'reciente' : 'antiguo',
                         'momento' => self::fechaISO($momento), 'origen' => $dato['origen'],
                     ];
-                    if ((int) $dato['temperatura_directa']) $detalle['temperatura_directa'] = true;
                 }
                 $fila['detalle'][$magnitud] = $detalle;
             }
@@ -459,7 +443,7 @@ class Logica extends Base {
         foreach ($observadas as $vecina) {
             $dato = $vecina['detalle'][$magnitud];
             if ($vecina['id'] === $zona['id'] || $vecina['ayuntamiento'] !== $zona['ayuntamiento']
-                || $dato['estado'] !== 'reciente' || !empty($dato['temperatura_directa'])) {
+                || $dato['estado'] !== 'reciente') {
                 continue;
             }
             [$latVecina, $lngVecina] = $vecina['etiqueta'];
@@ -545,7 +529,7 @@ class Logica extends Base {
         $horas = max(1, min(168, $horas));
         $ahora = $this->ahora();
         $filas = $this->filas("SELECT id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, origen
-            FROM {$this->p}medicion WHERE fecha_medicion >= ? AND fecha_medicion <= ? AND temperatura_directa = 0
+            FROM {$this->p}medicion WHERE fecha_medicion >= ? AND fecha_medicion <= ?
             ORDER BY id_nodo, fecha_medicion", [self::fechaBD($ahora - $horas * self::HORA_MS), self::fechaBD($ahora)]);
         $fines = [];
         foreach ($this->filas("SELECT codigo, fin_recorrido FROM {$this->p}nodo WHERE fin_recorrido IS NOT NULL") as $n) {
@@ -673,16 +657,16 @@ class Logica extends Base {
             throw new DatosNoValidosException('periodo: 24h, 7d, 30d o rango');
         }
 
-        $st = $this->ejecutar("SELECT fecha_medicion AS medida_en, valor, origen, temperatura_directa FROM {$this->p}medicion
+        $st = $this->ejecutar("SELECT fecha_medicion AS medida_en, valor, origen FROM {$this->p}medicion
             WHERE zona_id = ? AND tipo = ? AND fecha_medicion > ? AND fecha_medicion <= ?
             ORDER BY fecha_medicion, id", [$zonaId, $magnitud, self::fechaBD($inicio), self::fechaBD(min($fin, $ahora))]);
         // En cada tramo prevalece el dato real y se conserva su origen en la respuesta.
-        $acumulados = ['real' => [], 'directa' => [], 'simulado' => []];
+        $acumulados = ['real' => [], 'simulado' => []];
         while ($fila = $st->fetch(PDO::FETCH_ASSOC)) {
             $momento = self::msDeFechaBD($fila['medida_en']);
             $i = min($n - 1, intdiv($momento - $inicio - 1, $paso));
             $valor = (float) $fila['valor'];
-            $origen = (int) $fila['temperatura_directa'] ? 'directa' : $fila['origen'];
+            $origen = $fila['origen'];
             $tramo = $acumulados[$origen][$i] ?? ['suma' => 0, 'n' => 0, 'min' => $valor, 'max' => $valor, 'momento' => $momento];
             $tramo['suma'] += $valor;
             $tramo['n']++;
@@ -696,11 +680,10 @@ class Logica extends Base {
 
         $dec = self::DECIMALES[$magnitud];
         $valores = $maximos = $momentos = $origenes = array_fill(0, $n, null);
-        $directas = array_fill(0, $n, false);
         $minimo = $maximo = null;
         $suma = $cantidad = $sinDatos = 0;
         for ($i = 0; $i < $n; $i++) {
-            $origen = isset($acumulados['real'][$i]) ? 'real' : (isset($acumulados['directa'][$i]) ? 'directa' : 'simulado');
+            $origen = isset($acumulados['real'][$i]) ? 'real' : 'simulado';
             $tramo = $acumulados[$origen][$i] ?? null;
             if ($tramo === null) {
                 $sinDatos += max(0, min($fin, $inicio + ($i + 1) * $paso) - ($inicio + $i * $paso));
@@ -709,8 +692,7 @@ class Logica extends Base {
             $valores[$i] = round($tramo['suma'] / $tramo['n'], $dec);
             $maximos[$i] = round($tramo['max'], $dec);
             $momentos[$i] = $tramo['momento'];
-            $directas[$i] = $origen === 'directa';
-            $origenes[$i] = $directas[$i] ? 'real' : $origen;
+            $origenes[$i] = $origen;
             // Mínimo y máximo = los puntos de la gráfica (media de cada tramo): lo que dice el
             // historial tiene que verse tal cual en la gráfica.
             $minimo = min($minimo ?? $valores[$i], $valores[$i]);
@@ -725,7 +707,7 @@ class Logica extends Base {
         return [
             'zona' => $zonaId, 'magnitud' => $magnitud, 'periodo' => $periodo,
             'paso_min' => intdiv($paso, 60000), 'paso_ms' => $paso, 'desde' => self::fechaISO($inicio), 'hasta' => self::fechaISO($fin),
-            'valores' => $valores, 'origen' => $origenes, 'temperatura_directa' => $directas,
+            'valores' => $valores, 'origen' => $origenes,
             'aprox' => self::aproximar($valores, $paso, $dec),
             'resumen' => [
                 'minimo' => $cantidad ? round($minimo, $dec) : null,

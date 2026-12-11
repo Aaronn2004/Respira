@@ -33,13 +33,13 @@ public class MedicionCampoTest {
         assertNull(MedicionCampo.desdeTrama(trama(MedicionCampo.NODO, 15, 32768)));
     }
 
-    @Test public void recorridoOficialSoloPublicaTemperaturaConSuMagnitudPropia() {
+    @Test public void recorridoOficialEnviaTemperaturaCampoComoTemperaturaOrdinaria() {
         MedicionCampo temp = MedicionCampo.desdeTrama(trama(MedicionCampo.NODO, 14, 196));
-        Medicion medicion = Medicion.desdeTemperaturaDirecta(temp, 1000);
-        assertEquals("{\"nodo\":\"RSP-4F7K\",\"magnitud\":\"temp_directa\",\"valor\":19.6,\"contador\":7,\"medida_en\":1000}",
+        Medicion medicion = Medicion.desdeTemperaturaCampo(temp, 1000);
+        assertEquals("{\"nodo\":\"RSP-4F7K\",\"magnitud\":\"temp\",\"valor\":19.6,\"contador\":7,\"medida_en\":1000}",
                 medicion.toJSON());
-        assertNull(Medicion.desdeTemperaturaDirecta(MedicionCampo.desdeTrama(trama(MedicionCampo.NODO, 15, 23)), 1000));
-        assertNull(Medicion.desdeTemperaturaDirecta(MedicionCampo.desdeNotificacion(new byte[]{16, 8, 1, 21}), 1000));
+        assertNull(Medicion.desdeTemperaturaCampo(MedicionCampo.desdeTrama(trama(MedicionCampo.NODO, 15, 23)), 1000));
+        assertNull(Medicion.desdeTemperaturaCampo(MedicionCampo.desdeNotificacion(new byte[]{16, 8, 1, 21}), 1000));
     }
 
     @Test public void enlaceDirectoReutilizaLosTiposYLaCodificacionIBeacon() {

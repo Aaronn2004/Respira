@@ -362,33 +362,39 @@ prueba('mapa de puntos: los simulados se publican siempre, uno por zona y minuto
     igual(true, $r['simulado']);
 });
 
-prueba('la temperatura DHT11 requiere habilitación y préstamo y conserva su procedencia', function () {
+prueba('la temperatura de campo nueva y guardada se publica como temperatura ordinaria', function () {
     global $AHORA;
     $bd = crearBDPrueba();
-    $reloj = fn() => $AHORA;
+    // Reproduce una instalación anterior, que ya guardó lecturas de campo con la marca.
+    $bd->exec('ALTER TABLE medicion ADD COLUMN temperatura_directa INTEGER NOT NULL DEFAULT 0');
+    $l = new Logica($bd, '', fn() => $AHORA);
     $vecino = ['rol' => 'vecino', 'id' => 'U-48213'];
-    $directa = med(['magnitud' => 'temp_directa', 'valor' => 21.2]);
-    $habilitada = new Logica($bd, '', $reloj, true);
-    lanza(DatosNoValidosException::class, fn() => (new Logica($bd, '', $reloj))->guardarMedicion($directa, $vecino));
-    lanza(DatosNoValidosException::class, fn() => $habilitada->guardarMedicion($directa));
-    lanza(DatosNoValidosException::class, fn() => $habilitada->guardarMedicion($directa, $vecino));
     $bd->exec("INSERT INTO prestamo (nodo, usuario_id, punto_reparto_id, inicio, fecha_limite, estado_devolucion)
         VALUES ('RSP-4F7K', 'U-48213', 1, '2026-10-01 08:00:00.000', '2026-12-01 08:00:00.000', 'No devuelto')");
-    igual('central', $habilitada->guardarMedicion($directa, $vecino)['zona']);
-    igual(null, $habilitada->guardarMedicion($directa, $vecino), 'el reenvío es idempotente');
+    $antigua = $l->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 21.2]), $vecino);
+    $bd->prepare('UPDATE medicion SET temperatura_directa = 1 WHERE id = ?')->execute([$antigua['id']]);
+    $loteAntiguo = med(['magnitud' => 'temp_directa', 'valor' => 23.2, 'medida_en' => $AHORA - 59000]);
+    $nueva = $l->guardarMedicion($loteAntiguo, $vecino);
+    igual('temp', $nueva['magnitud']);
+    igual(true, $nueva['valida']);
+    igual(false, isset($nueva['temperatura_directa']));
+    igual(null, $l->guardarMedicion(array_replace($loteAntiguo, ['magnitud' => 'temp']), $vecino), 'el reenvío es idempotente');
+    igual(1, (int) $bd->query('SELECT COUNT(*) FROM medicion WHERE temperatura_directa = 1')->fetchColumn());
+
     $bd->exec("INSERT INTO medicion (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, origen)
         SELECT id_nodo, 'temp', 28.5, fecha_medicion, lat, lng, zona_id, 'simulado' FROM medicion WHERE temperatura_directa = 1");
-    $zona = fn() => array_column($habilitada->zonas(), null, 'id')['central']['detalle']['temp'];
-    igual(21.2, $zona()['valor']);
-    igual(true, $zona()['temperatura_directa']);
-    $serie = $habilitada->serie('central', 'temp', '24h');
-    $i = array_search(true, $serie['temperatura_directa'], true);
-    igual('real', $serie['origen'][$i]);
-    igual(21.2, $serie['valores'][$i]);
-    igual(false, in_array(21.2, array_column($habilitada->mapaCalor(24)['celdas'], 'temp'), true), 'la lectura directa no publica coordenadas');
-    $habilitada->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 22.0]));
-    igual(22.0, $zona()['valor'], 'la lectura ordinaria prevalece en la zona');
-    igual(false, isset($zona()['temperatura_directa']));
+    $zona = array_column($l->zonas(), null, 'id')['central']['detalle']['temp'];
+    igual(22.2, $zona['valor']);
+    igual('real', $zona['origen']);
+    igual(false, isset($zona['temperatura_directa']));
+    $serie = $l->serie('central', 'temp', '24h');
+    igual(22.2, $serie['resumen']['media']);
+    igual(false, isset($serie['temperatura_directa']));
+    igual([28.5], array_column($l->mapaCalor(24)['celdas'], 'temp'), 'en curso solo sale la simulación');
+    $l->terminarRecorrido($vecino, 'RSP-4F7K');
+    $puntos = array_column($l->mapaCalor(24)['celdas'], 'temp');
+    sort($puntos);
+    igual([22.2, 28.5], $puntos, 'al terminar se publican las dos lecturas reales como media del minuto');
 });
 
 echo "\n" . ($total - $fallos) . " de $total tests correctos\n";

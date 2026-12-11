@@ -180,9 +180,7 @@ try {
     $cfg = config();
     $bd = $cfg['pdo'];
     $pre = $cfg['prefijo'] ?? '';
-    $temperaturaDirecta = ($cfg['temperatura_directa'] ?? false) === true
-        || getenv('RESPIRA_TEMPERATURA_DIRECTA') === '1';
-    $logica = new Logica($bd, $pre, null, $temperaturaDirecta);
+    $logica = new Logica($bd, $pre);
     $cuentas = new Cuentas($bd, $pre, null, $cfg['correo']);
     $puntos = new Puntos($bd, $pre);
     $comunidad = new Comunidad($bd, $pre);
@@ -204,9 +202,8 @@ try {
     if ($metodo === 'GET' && $ruta === '/estado') {
         $logica->zonas();
         $estado = ['ok' => true, 'hora' => Logica::fechaISO((int) round(microtime(true) * 1000))];
-        if ($temperaturaDirecta) {
-            $estado['temperatura_directa'] = true;
-        }
+        // Las APK anteriores comprueban este indicador antes de iniciar el recorrido.
+        $estado['temperatura_directa'] = true;
         responder(200, $estado);
     }
     if ($metodo === 'POST' && $ruta === '/mediciones') {
