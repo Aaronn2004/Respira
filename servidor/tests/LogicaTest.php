@@ -301,42 +301,65 @@ prueba('lote: cuenta guardadas, repetidas y errores sin pararse', function () {
     igual(2, $r['errores'][0]['i'], 'índice');
 });
 
-prueba('mapa de calor: medias por celda de 22 m y sin celdas recientes de un solo sensor', function () {
+prueba('mapa de puntos: un punto por minuto y solo de recorridos terminados', function () {
     global $AHORA, $CENTRAL;
     $bd = crearBDPrueba();
     $cols = array_column($bd->query('PRAGMA table_info(nodo)')->fetchAll(PDO::FETCH_ASSOC), 'name');
     $bd->exec('INSERT INTO nodo (' . implode(',', $cols) . ') SELECT ' . implode(',', array_map(fn($c) => $c === 'codigo' ? "'RSP-9C2D'" : $c, $cols)) . " FROM nodo WHERE codigo = 'RSP-4F7K'");
     $l = new Logica($bd, '', function () { global $AHORA; return $AHORA; });
-    // celda A: un sensor, hace 2 h (sale); celda B: un sensor, hace 10 min (no sale); celda C: dos sensores ahora (sale)
-    $l->guardarMedicion(med(['medida_en' => $AHORA - 7200000, 'valor' => 0.040]));
-    $l->guardarMedicion(med(['medida_en' => $AHORA - 7100000, 'valor' => 0.050]));
-    $l->guardarMedicion(med(['medida_en' => $AHORA - 600000, 'lat' => $CENTRAL[0] + 0.0004]));
-    $l->guardarMedicion(med(['medida_en' => $AHORA - 300000, 'lat' => $CENTRAL[0] - 0.0004, 'valor' => 0.030]));
-    $l->guardarMedicion(med(['nodo' => 'RSP-9C2D', 'medida_en' => $AHORA - 200000, 'lat' => $CENTRAL[0] - 0.0004, 'valor' => 0.050]));
+    $min = intdiv($AHORA - 7200000, 60000) * 60000;   // recorrido de hace 2 h: dos minutos
+    $l->guardarMedicion(med(['medida_en' => $min + 5000, 'valor' => 0.040]));
+    $l->guardarMedicion(med(['medida_en' => $min + 35000, 'valor' => 0.050, 'lat' => $CENTRAL[0] + 0.0001]));
+    $l->guardarMedicion(med(['medida_en' => $min + 65000, 'valor' => 0.030, 'lat' => $CENTRAL[0] + 0.0002]));
+    $l->guardarMedicion(med(['medida_en' => $AHORA - 300000, 'valor' => 0.070]));                  // andando ahora: no sale
+    $l->guardarMedicion(med(['nodo' => 'RSP-9C2D', 'medida_en' => $AHORA - 200000, 'valor' => 0.060]));
     $r = $l->mapaCalor(24);
-    igual(2, count($r['celdas']), 'celdas publicadas');
-    $medias = array_map(fn($c) => $c['o3'], $r['celdas']);
-    sort($medias);
-    igual([0.04, 0.045], $medias, 'medias por celda');
+    igual([20, 'minutos'], [$r['celda_m'], $r['tipo']]);
+    $o3 = array_map(fn($c) => $c['o3'], $r['celdas']);
+    sort($o3);
+    igual([0.03, 0.045], $o3, 'medias por minuto del recorrido terminado');
+    igual(round($CENTRAL[0] + 0.00005, 6), $r['celdas'][1]['lat'], 'posición media del minuto');
     igual(false, isset($r['celdas'][0]['nodo']) || isset($r['celdas'][0]['portador']), 'sin datos personales');
-    igual(1, count(nueva()->mapaCalor(24)['celdas']) + 1, 'sin mediciones no hay celdas');
+    // RSP-9C2D pulsa «Terminar» (se marca a mano: aquí no hay préstamo)
+    $bd->exec("UPDATE nodo SET fin_recorrido = '" . Logica::fechaBD($AHORA) . "' WHERE codigo = 'RSP-9C2D'");
+    igual(3, count($l->mapaCalor(24)['celdas']), 'al terminar, su minuto se publica');
+    igual(0, count(nueva()->mapaCalor(24)['celdas']), 'sin mediciones no hay puntos');
 });
 
-prueba('mapa de calor: temperatura real y simulada no se mezclan ni comparten el filtro de privacidad', function () {
+prueba('terminar recorrido: solo quien lleva el sensor; la calle cercana se guarda sin zona', function () {
     global $AHORA, $CENTRAL;
     $bd = crearBDPrueba();
-    $cols = array_column($bd->query('PRAGMA table_info(nodo)')->fetchAll(PDO::FETCH_ASSOC), 'name');
-    $bd->exec('INSERT INTO nodo (' . implode(',', $cols) . ') SELECT ' . implode(',', array_map(fn($c) => $c === 'codigo' ? "'RSP-9C2D'" : $c, $cols)) . " FROM nodo WHERE codigo = 'RSP-4F7K'");
     $l = new Logica($bd, '', function () { global $AHORA; return $AHORA; });
-    $l->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 20.0, 'medida_en' => $AHORA - 7200000]));
-    $l->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 21.0, 'medida_en' => $AHORA - 600000, 'lat' => $CENTRAL[0] + 0.0004]));
-    // Simulación en las mismas dos celdas que las lecturas físicas.
-    $bd->exec("INSERT INTO medicion (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, origen)
-        SELECT 'RSP-9C2D', tipo, 40.0, fecha_medicion, lat, lng, zona_id, 'simulado' FROM medicion WHERE origen = 'real'");
+    $vecino = ['rol' => 'vecino', 'id' => 'U-48213'];
+    lanza(NoAutorizadoException::class, fn() => $l->terminarRecorrido(null, 'RSP-4F7K'));
+    lanza(DatosNoValidosException::class, fn() => $l->terminarRecorrido($vecino, 'RSP-4F7K'));
+    $bd->exec("INSERT INTO prestamo (nodo, usuario_id, punto_reparto_id, inicio, fecha_limite, estado_devolucion)
+        VALUES ('RSP-4F7K', 'U-48213', 1, '2026-10-01 08:00:00.000', '2026-12-01 08:00:00.000', 'No devuelto')");
+    $l->guardarMedicion(med(['medida_en' => $AHORA - 120000]), $vecino);
+    igual([], $l->mapaCalor(24)['celdas'], 'andando: no sale');
+    igual(['ok' => true], $l->terminarRecorrido($vecino, 'rsp-4f7k'));
+    igual(1, count($l->mapaCalor(24)['celdas']), 'terminado: sale');
+    // 1,5 km al oeste del parque: fuera de las zonas pero cerca
+    $calle = $l->guardarMedicion(med(['medida_en' => $AHORA - 60000, 'lng' => $CENTRAL[1] - 0.04, 'valor' => 0.033]));
+    $zona = $bd->query("SELECT zona_id FROM medicion WHERE valor = 0.033")->fetchColumn();
+    igual(null, $zona === false ? 'sin fila' : $zona, 'se guarda sin zona');
+    igual(true, $calle !== null, 'aceptada');
+});
+
+prueba('mapa de puntos: los simulados se publican siempre, uno por zona y minuto', function () {
+    global $AHORA, $CENTRAL;
+    $bd = crearBDPrueba();
+    $l = new Logica($bd, '', function () { global $AHORA; return $AHORA; });
+    $f = Logica::fechaBD($AHORA - 60000);
+    $bd->exec("INSERT INTO medicion (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, origen) VALUES
+        ('RSP-4F7K', 'temp', 20.0, '$f', 39.0, -0.16, 'central', 'simulado'),
+        ('RSP-4F7K', 'temp', 30.0, '$f', 39.01, -0.17, 'clot', 'simulado')");
+    $l->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 25.0, 'medida_en' => $AHORA - 30000]));
     $r = $l->mapaCalor(24);
-    igual(1, count($r['celdas']), 'un nodo simulado no permite publicar un único nodo físico reciente');
-    igual(20.0, $r['celdas'][0]['temp'], 'la temperatura real prevalece en la celda publicable');
-    igual(false, $r['simulado'], 'no se etiqueta como simulado si se descarta la simulación');
+    $t = array_map(fn($c) => $c['temp'], $r['celdas']);
+    sort($t);
+    igual([20.0, 30.0], $t, 'dos zonas, dos puntos; la real en curso no sale');
+    igual(true, $r['simulado']);
 });
 
 prueba('la temperatura DHT11 requiere habilitación y préstamo y conserva su procedencia', function () {
@@ -362,7 +385,7 @@ prueba('la temperatura DHT11 requiere habilitación y préstamo y conserva su pr
     $i = array_search(true, $serie['temperatura_directa'], true);
     igual('real', $serie['origen'][$i]);
     igual(21.2, $serie['valores'][$i]);
-    igual([], $habilitada->mapaCalor(24)['celdas'], 'la lectura directa no publica coordenadas');
+    igual(false, in_array(21.2, array_column($habilitada->mapaCalor(24)['celdas'], 'temp'), true), 'la lectura directa no publica coordenadas');
     $habilitada->guardarMedicion(med(['magnitud' => 'temp', 'valor' => 22.0]));
     igual(22.0, $zona()['valor'], 'la lectura ordinaria prevalece en la zona');
     igual(false, isset($zona()['temperatura_directa']));

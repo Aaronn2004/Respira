@@ -78,7 +78,7 @@
 
   let estado = clave && !/pon_aqui/i.test(clave) ? 'pendiente' : 'sin-clave';
   let mapa, ambito, timer, Etiqueta, CapaCalor, capaCalor, info;
-  const RADIO_M = 22;   // radio de cada círculo del mapa de calor
+  const RADIO_M = 20;   // radio del círculo de cada punto (un minuto de un recorrido)
   // Vista inicial: Gandia ciudad, el Grau y la playa (no solo la costa)
   const VISTA_GANDIA = { north: 39.012, south: 38.952, west: -0.205, east: -0.148 };
   let ultimaFirma, ultimaSeleccion, ultimoAviso, estiloMapa;
@@ -249,8 +249,8 @@
       onRemove() { this.c.remove(); }
       draw() { this.pintar(); }
       /* --------------------------------------------------------------
-       * # Cada celda es un círculo de RADIO_M metros con degradado,
-       * # coloreado según su valor (verde Bajo, ámbar Medio, rojo Alto).
+       * # Cada punto es un minuto de un recorrido terminado: círculo de RADIO_M
+       * # metros y punto central, según su valor (verde Bajo, ámbar Medio, rojo Alto).
        * # effects: dibuja en el lienzo según la vista y la magnitud.
        *         pintar() -->
        * -------------------------------------------------------------- */
@@ -276,13 +276,17 @@
           const p = pr.fromLatLngToDivPixel(new google.maps.LatLng(celda.lat, celda.lng));
           const x = p.x - x0, y = p.y - y0;
           if (x < -r || y < -r || x > w + r || y > h + r) continue;
-          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-          g.addColorStop(0, `rgba(${col},.72)`);
-          g.addColorStop(.6, `rgba(${col},.5)`);
-          g.addColorStop(1, `rgba(${col},0)`);
-          ctx.fillStyle = g;
+          // Buffer de 20 m alrededor del punto del minuto, con el punto en el centro.
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${col},.32)`;
+          ctx.fill();
+          ctx.lineWidth = Math.max(1, r * .06);
+          ctx.strokeStyle = `rgba(${col},.6)`;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x, y, Math.max(2.5, r * .16), 0, Math.PI * 2);
+          ctx.fillStyle = `rgb(${col})`;
           ctx.fill();
         }
       }
@@ -472,8 +476,8 @@
     const NIV = { bajo: 'Bajo', medio: 'Medio', alto: 'Alto', none: 'Sin datos' };
     const filas = Object.keys(MAG).filter(m => celda[m] != null)
       .map(m => `<div><b>${esc(MAG[m].n)}</b> ${fmt(celda[m], m)} ${esc(MAG[m].u)} · ${NIV[nivel(m, celda[m])]}</div>`).join('');
-    return `<div class="gm-calor-info"><strong>Media de ${R().CALOR().horas} h</strong>${filas}
-      <span>Zona de unos ${RADIO_M} m · ${celda.n} mediciones${R().CALOR().simulado ? ' · incluye simuladas' : ''}</span></div>`;
+    return `<div class="gm-calor-info"><strong>Un minuto de un recorrido</strong>${filas}
+      <span>Media de ese minuto en unos ${RADIO_M} m · ${celda.n} mediciones${R().CALOR().simulado ? ' · incluye simuladas' : ''}</span></div>`;
   }
 
   window.RespiraMapa = {

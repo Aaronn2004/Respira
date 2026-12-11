@@ -88,17 +88,24 @@ try {
         foreach ($esperado as $m => $v) { igual($v, $clot[$m], "zona $m"); igual('reciente', $clot['detalle'][$m]['estado'], "estado $m"); }
         igual(60, $clot['n'], 'lecturas de la última hora');
     });
-    prueba('mapa de calor (web y app): las celdas salen de las mismas lecturas', function () use ($todo, $esperado) {
+    prueba('mapa de puntos (web y app): el paseo sale al terminar, un punto por minuto', function () use (&$TOK, $paseo) {
         [$c, $j] = pedir('GET', '/mapa-calor');
-        igual(200, $c);
-        cierto(count($j['celdas']) > 0, 'hay celdas');
+        igual([200, []], [$c, $j['celdas']], 'mientras se anda no se publica nada');
+        igual(401, pedir('POST', '/recorridos/fin', ['nodo' => 'RSP-4F7K'])[0], 'sin sesión no se puede terminar');
+        igual(400, pedir('POST', '/recorridos/fin', ['nodo' => 'RSP-9C2D'], $TOK['lucia'])[0], 'solo el sensor que lleva');
+        igual(200, pedir('POST', '/recorridos/fin', ['nodo' => 'RSP-4F7K'], $TOK['lucia'])[0], 'Lucía pulsa Terminar');
+        [$c, $j] = pedir('GET', '/mapa-calor');
+        igual([20, 'minutos'], [$j['celda_m'], $j['tipo']], 'círculos de 20 m');
+        $minutos = count(array_unique(array_map(fn($p) => intdiv($p['t'], 60000), $paseo)));
+        igual($minutos, count($j['celdas']), 'un punto por minuto del paseo (el autobús sigue andando)');
         $suma = 0; $n = 0;
         foreach ($j['celdas'] as $celda) {
-            cierto($celda['lat'] >= 39.0023 && $celda['lat'] <= 39.0032 && $celda['lng'] >= -0.1672 && $celda['lng'] <= -0.1660, 'celda sobre el paseo');
+            cierto($celda['lat'] >= 39.0025 && $celda['lat'] <= 39.0030 && $celda['lng'] >= -0.1670 && $celda['lng'] <= -0.1662, 'punto sobre el paseo');
+            cierto(!isset($celda['nodo']) && !isset($celda['portador']) && !isset($celda['hora']), 'sin quién ni cuándo');
             $suma += $celda['o3'] * $celda['n']; $n += $celda['n'];
         }
-        igual(180, $n, 'todas las lecturas están en el mapa de calor (3 magnitudes x 60)');
-        cierto(abs($suma / $n - $esperado['o3']) < 0.001, 'media de las celdas = media de la zona');
+        igual(90, $n, 'todas las lecturas de Lucía (3 magnitudes x 30)');
+        cierto(abs($suma / $n - array_sum(array_column($paseo, 'o3')) / 30) < 0.001, 'media de los puntos = media del paseo');
     });
     prueba('gráfica de la zona: el último tramo y el resumen cuadran con las lecturas', function () use ($esperado) {
         foreach ($esperado as $m => $v) {

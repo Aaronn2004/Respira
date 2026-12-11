@@ -1644,10 +1644,23 @@ public final class Repositorio {
     //     terminarRecorrido() -->
     // --------------------------------------------------------------
     public void terminarRecorrido() {
+        String codigo = null, t;
         synchronized (this) {
             if (recorrido != null) {
+                if (recorrido.enCurso()) codigo = recorrido.codigo;
                 recorrido.estado = Recorrido.TERMINADO;
             }
+            t = token;
+        }
+        // Avisa al servidor: desde ahora el recorrido sale en el mapa de todos (un punto por
+        // minuto). Si falla, el servidor lo da por terminado tras 10 min sin mediciones.
+        if (codigo != null && t != null) {
+            try {
+                api.pedir("POST", "/recorridos/fin", new JSONObject().put("nodo", codigo), t, new ApiRespira.Respuesta() {
+                    @Override public void ok(String cuerpo) { refrescar(true); }
+                    @Override public void error(ApiRespira.Error e) { }
+                });
+            } catch (JSONException ignorado) { }
         }
         refrescar(true);
         cambio();

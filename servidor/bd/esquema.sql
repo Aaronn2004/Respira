@@ -99,6 +99,7 @@ CREATE TABLE nodo (
   estado      ENUM('disponible','prestado','activo','mant','baja') NOT NULL DEFAULT 'disponible',
   asignado_a  VARCHAR(80)  NOT NULL DEFAULT 'No asignado' COMMENT 'servicio o vehiculo (trabajador, bici, autobus); nunca el nombre de una persona',
   incidencia  VARCHAR(120) NOT NULL DEFAULT 'Sin incidencias' COMMENT 'que le pasa (por que esta en mant o de baja)',
+  fin_recorrido DATETIME(3) NULL COMMENT 'UTC: cuando la app pulso Terminar; desde entonces su recorrido sale en el mapa',
   PRIMARY KEY (codigo),
   CONSTRAINT nodo_ayuntamiento_fk FOREIGN KEY (ayuntamiento_id) REFERENCES ayuntamiento (id),
   CONSTRAINT nodo_codigo_valido CHECK (codigo REGEXP '^RSP-[A-Z0-9]{4}$')
@@ -182,7 +183,7 @@ CREATE TABLE medicion (
   fecha_medicion  DATETIME(3)  NOT NULL COMMENT 'UTC: cuando el movil oyo el beacon',
   lat             DECIMAL(9,6) NOT NULL,
   lng             DECIMAL(9,6) NOT NULL,
-  zona_id         VARCHAR(32)  NOT NULL COMMENT 'la calcula el servidor (en que area cae el punto)',
+  zona_id         VARCHAR(32)  NULL COMMENT 'la calcula el servidor (en que area cae el punto). NULL: calle cerca de las zonas',
   portador_id     VARCHAR(8)   NULL COMMENT 'quien llevaba el sensor (puntos). NULL: nadie con sesion lo llevaba. Nunca se publica',
   origen          ENUM('real','simulado') NOT NULL DEFAULT 'real',
   temperatura_directa TINYINT(1) NOT NULL DEFAULT 0,

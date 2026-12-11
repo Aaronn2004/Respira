@@ -9,9 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.location.Location;
 import android.location.LocationListener;
@@ -482,8 +480,8 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                     : !general && magnitud.simulada ? "Gas simulado: el nodo de Respira no lo mide"
                     : simulados ? "Incluye mediciones simuladas" : "Cortes orientativos de Respira";
             if (!repo.calor().celdas.isEmpty()) {
-                nota = "Colores del mapa: media de " + repo.calor().horas + " h en círculos de " + MapaCalor.RADIO_M
-                        + " m · toca el mapa para ver el valor" + (repo.calor().simulado ? " · incluye simuladas" : "")
+                nota = "Puntos: cada minuto de los recorridos terminados (últimas " + repo.calor().horas + " h), con "
+                        + MapaCalor.RADIO_M + " m alrededor · toca uno para ver el valor" + (repo.calor().simulado ? " · incluye simuladas" : "")
                         + "\nEtiquetas: última hora por zona";
             }
             if (!repo.ruta().isEmpty()) nota += "\nLínea: tu recorrido de hoy con tus mediciones (solo lo ves tú)";
@@ -758,7 +756,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         ScrollView sv = new ScrollView(c);
         LinearLayout col = Ui.columna(c);
         sv.addView(col);
-        Ui.titulo(col, "Media de " + calor.horas + " h");
+        Ui.titulo(col, "Un minuto de un recorrido");
         LinearLayout card = Ui.tarjeta(col);
         for (Magnitud m : Magnitud.values()) {
             Double v = celda.valor(m);
@@ -767,8 +765,8 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             LinearLayout f = Ui.fila(card, m.nombre + " · " + m.formatear(v) + " " + m.unidad, null, null);
             Ui.insignia(f, n.nombre, n);
         }
-        Ui.nota(col, "Zona de unos " + MapaCalor.RADIO_M + " m · " + celda.n + " mediciones"
-                + (calor.simulado ? " · incluye simuladas" : "") + ". Solo se publica si la han medido dos sensores o pasó más de una hora.");
+        Ui.nota(col, "Media de ese minuto en unos " + MapaCalor.RADIO_M + " m · " + celda.n + " mediciones"
+                + (calor.simulado ? " · incluye simuladas" : "") + ". Sale cuando el recorrido ha terminado, sin decir quién ni a qué hora.");
         Ui.boton(col, "¿Qué significan estos valores?", Ui.BOTON_TEXTO,
                 x -> TextoActivity.abrir(c, TextoActivity.GUIA));
         hoja.setContentView(sv);
@@ -813,9 +811,17 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                     cv = new Canvas(bmp);
                 }
                 int col = MapaCalor.color(t, bajo, medio, alto) & 0xFFFFFF;
-                p.setShader(new RadialGradient(px, py, r, new int[]{0xB8000000 | col, 0x80000000 | col, col},
-                        new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+                // Buffer de 20 m alrededor del punto del minuto, con el punto en el centro.
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x52000000 | col);
                 cv.drawCircle(px, py, r, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1f, r * 0.06f));
+                p.setColor(0x99000000 | col);
+                cv.drawCircle(px, py, r, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF000000 | col);
+                cv.drawCircle(px, py, Math.max(2.5f, r * 0.16f), p);
             }
             if (bmp == null) return TileProvider.NO_TILE;
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
