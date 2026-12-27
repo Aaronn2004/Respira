@@ -253,9 +253,15 @@ public final class Repositorio {
     // # Un fallo conserva el último mapa recibido (no se inventan datos).
     // # effects: consulta la API; notifica en el hilo principal.
     // --------------------------------------------------------------
+    private long solicitudCalor;
+
     private void actualizarCalor() {
+        // Las actualizaciones de zonas y estos callbacks se entregan en el hilo principal.
+        long solicitud = ++solicitudCalor;
         api.obtenerMapaCalor(m -> hiloPrincipal.post(() -> {
+            if (solicitud != solicitudCalor) return;
             synchronized (this) {
+                if (calor.mismosDatos(m)) return;
                 calor = m;
             }
             cambio();

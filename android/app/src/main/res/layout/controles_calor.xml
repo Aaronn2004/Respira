@@ -1,0 +1,115 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="6dp">
+
+    <com.google.android.material.button.MaterialButtonToggleGroup
+        android:id="@+id/modo_mapa"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        app:singleSelection="true"
+        app:selectionRequired="true">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/modo_puntos"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:insetTop="2dp"
+            android:insetBottom="2dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="3dp"
+            android:paddingVertical="0dp"
+            android:saveEnabled="false"
+            android:text="@string/modo_puntos"
+            android:textColor="@color/modo_mapa_texto"
+            app:backgroundTint="@color/modo_mapa_fondo"
+            android:textAllCaps="false"
+            android:textSize="12sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/modo_calor"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="2"
+            android:insetTop="2dp"
+            android:insetBottom="2dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="3dp"
+            android:paddingVertical="0dp"
+            android:saveEnabled="false"
+            android:text="@string/modo_calor"
+            android:textColor="@color/modo_mapa_texto"
+            app:backgroundTint="@color/modo_mapa_fondo"
+            android:textAllCaps="false"
+            android:textSize="12sp" />
+    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/leyenda"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:textColor="@color/tinta_2"
+            android:textSize="12sp" />
+
+        <ImageButton
+            android:id="@+id/info_calor"
+            android:layout_width="40dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/calor_info"
+            android:src="@android:drawable/ic_menu_info_details"
+            android:tint="@color/primario"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/barra_calor"
+        android:layout_width="match_parent"
+        android:layout_height="7dp"
+        android:layout_marginTop="4dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/cortes_calor"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/corte_bajo"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:textColor="@color/tinta"
+            android:textSize="11sp" />
+        <TextView
+            android:id="@+id/corte_medio"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:textColor="@color/tinta"
+            android:textSize="11sp" />
+        <TextView
+            android:id="@+id/corte_alto"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:textColor="@color/tinta"
+            android:textSize="11sp" />
+    </LinearLayout>
+</LinearLayout>

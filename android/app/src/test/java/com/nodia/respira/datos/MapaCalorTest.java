@@ -10,6 +10,17 @@ import java.util.Arrays;
 
 // Misma escala que posEscala() y colorCelda() de web/js/mapa-google.js
 public class MapaCalorTest {
+    @Test public void refrescoSoloSustituyeElLoteCuandoCambiaElContenido() {
+        MapaCalor.Celda a = new MapaCalor.Celda(39, 0, null, 18.0, null, 1);
+        MapaCalor.Celda copia = new MapaCalor.Celda(39, 0, null, 18.0, null, 1);
+        MapaCalor.Celda otra = new MapaCalor.Celda(39, 0, null, 18.1, null, 1);
+        MapaCalor mapa = new MapaCalor(24, true, Arrays.asList(a));
+        org.junit.Assert.assertTrue(mapa.mismosDatos(new MapaCalor(24, true, Arrays.asList(copia))));
+        org.junit.Assert.assertFalse(mapa.mismosDatos(new MapaCalor(24, false, Arrays.asList(copia))));
+        org.junit.Assert.assertFalse(mapa.mismosDatos(new MapaCalor(24, true, Arrays.asList(otra))));
+        org.junit.Assert.assertFalse(mapa.mismosDatos(MapaCalor.VACIO));
+    }
+
     private static final int VERDE = 0x2E9D5B, AMBAR = 0xD99A1E, ROJO = 0xCF4436;
 
     @Test
