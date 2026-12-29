@@ -103,7 +103,8 @@ public class RegistroActivity extends AppCompatActivity {
                             .setMessage("Tu ID es " + u.id + ".\n\nDalo en el punto de reparto cuando recojas un sensor. "
                                     + "Siempre lo tienes en Más › Mi cuenta.")
                             .setCancelable(false)
-                            .setPositiveButton("Entendido", (d, w) -> AccesoSesion.abrirPrincipal(RegistroActivity.this))
+                            .setPositiveButton("Entendido", (d, w) -> Huella.ofrecer(RegistroActivity.this,
+                                    () -> AccesoSesion.abrirPrincipal(RegistroActivity.this)))
                             .show();
                 }
 

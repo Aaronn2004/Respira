@@ -12,7 +12,7 @@ import com.nodia.respira.datos.Zona;
 import java.util.List;
 
 // ==============================================================
-// Pestaña «Más»: cuenta, alertas, percepciones, ajustes, textos
+// Pestaña «Más»: cuenta, modo oscuro, huella, alertas, percepciones, ajustes, textos
 // legales y unas pruebas (actualizar, probar una alerta, borrar
 // lo guardado en el móvil).
 // ==============================================================
@@ -49,13 +49,36 @@ public class MasFragment extends Pestana {
         Bloques.interruptor(tema, oscuro ? R.drawable.ic_luna : R.drawable.ic_sol, "Modo oscuro",
                 oscuro ? "Activado" : "Desactivado · modo claro", oscuro,
                 activado -> Tema.cambiar(requireContext(), activado));
+        // Entrar con huella (rama huella-app): se comprueba el dedo antes de activarla
+        if (u != null && Huella.disponible(requireContext())) {
+            boolean huella = repo.huellaActiva();
+            Bloques.interruptor(tema, R.drawable.ic_huella, "Entrar con huella",
+                    huella ? "Se pide al abrir la app en este móvil" : "Desactivado · entras sin huella", huella,
+                    activado -> {
+                        if (!activado) {
+                            repo.activarHuella(false);
+                            return;
+                        }
+                        Huella.pedir(requireActivity(), "Activar la huella", new Huella.Resultado() {
+                            @Override
+                            public void ok() {
+                                repo.activarHuella(true);
+                            }
+
+                            @Override
+                            public void error(int codigo, CharSequence mensaje) {
+                                repo.activarHuella(false); // repinta: el interruptor vuelve a desactivado
+                            }
+                        });
+                    });
+        }
 
         // Mismo orden que en el visual (prototipo v24)
         LinearLayout lista = Ui.tarjeta(c);
         int mias = repo.misPercepciones().size(), nAlertas = repo.alertas().size();
         Ui.fila(lista, "Mis percepciones", mias + (mias == 1 ? " activa" : " activas"), v -> abrir(MisPercepcionesActivity.class));
         Ui.fila(lista, "Mis alertas", nAlertas + (nAlertas == 1 ? " alerta" : " alertas"), v -> abrir(MisAlertasActivity.class));
-        Ui.fila(lista, "Ajustes", "Idioma y notificaciones", v -> abrir(AjustesActivity.class));
+        Ui.fila(lista, "Ajustes", "Huella, idioma y notificaciones", v -> abrir(AjustesActivity.class));
         Ui.fila(lista, "Privacidad", "Qué guardamos y cómo borrarlo", v -> TextoActivity.abrir(requireContext(), TextoActivity.PRIVACIDAD));
 
         LinearLayout info = Ui.tarjeta(c);
