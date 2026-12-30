@@ -221,6 +221,34 @@ try {
         $bd = new PDO('sqlite:' . $fichero);
         igual('U-48213', $bd->query('SELECT portador_id FROM medicion WHERE valor = 0.077')->fetchColumn());
     });
+    prueba('GET /yo/recorrido: privado, por día o por intervalo y sensor', function () use (&$TOK) {
+        global $fichero;
+        $ruta = '/yo/recorrido?fecha=2026-11-08';
+        igual(401, pedir('GET', $ruta)[0]);
+        igual(403, pedir('GET', $ruta, null, $TOK['reparto'])[0]);
+        igual(400, pedir('GET', '/yo/recorrido?fecha=2026-02-30', null, $TOK['lucia'])[0]);
+        $bd = new PDO('sqlite:' . $fichero);
+        $st = $bd->prepare("INSERT INTO medicion (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, portador_id, origen)
+            VALUES ('RSP-4F7K', 'temp', ?, ?, 38.9628, ?, 'centro', ?, 'simulado')");
+        $inicio = Base::inicioDia('2026-11-08') + 3600000;
+        foreach ([22, 27, 35, 29, 22] as $i => $valor) {
+            $st->execute([$valor, Base::fechaBD($inicio + $i * 60000), -0.204 + $i * 0.0005, 'U-48213']);
+        }
+        $st->execute([45, Base::fechaBD($inicio + 120000), -0.204, null]);
+        $bd->exec("INSERT INTO medicion (id_nodo, tipo, valor, fecha_medicion, lat, lng, zona_id, portador_id, origen)
+            VALUES ('RSP-4F7K', 'ruido', 70, '2026-11-08 01:00:00.000', 38.9628, -0.204, 'centro', 'U-48213', 'simulado'),
+                   ('RSP-4F7K', 'o3', 0.08, '2026-11-08 01:01:00.000', 38.9628, -0.204, 'centro', 'U-48213', 'simulado')");
+        [$c, $dia] = pedir('GET', $ruta, null, $TOK['lucia']);
+        igual([200, 5, 4], [$c, $dia['lecturas'], $dia['duracion_min']]);
+        igual([22.0, 27.0, 35.0, 29.0, 22.0], array_column($dia['mediciones'], 'valor'));
+        $pico = $dia['mediciones'][2];
+        igual([$inicio + 120000, 'simulado', 38.9628, -0.203], [$pico['momento'], $pico['origen'], $pico['lat'], $pico['lng']]);
+        $desde = $inicio + 60000;
+        $hasta = $inicio + 120000;
+        [$c, $tramo] = pedir('GET', "/yo/recorrido?desde=$desde&hasta=$hasta&nodo=RSP-4F7K", null, $TOK['lucia']);
+        igual([200, 2, 1], [$c, $tramo['lecturas'], $tramo['duracion_min']]);
+        igual([27.0, 35.0], array_column($tramo['mediciones'], 'valor'));
+    });
     prueba('percepciones: publicar, editar (PUT), borrar (DELETE) y 403 para otros', function () use (&$TOK) {
         [$c, $p] = pedir('POST', '/percepciones', ['tipo' => 'ruido', 'nivel' => 2, 'lat' => 38.9637, 'lng' => -0.1865, 'direccion' => 'C/ Mayor, 43'], $TOK['lucia']);
         igual([201, true], [$c, $p['mia']]);

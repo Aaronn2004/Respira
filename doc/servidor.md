@@ -55,6 +55,7 @@ Base: `https://ablabla.upv.edu.es/respira/api/index.php` (si en tu Plesk falla l
 | Método y ruta | Qué hace |
 |---|---|
 | `GET /yo` | Perfil, puntos, «hoy», historial, canjes, reglas, préstamo en curso (`desde`, `hasta` = fecha límite) y `seguimiento` (`favoritos`, `alertas`). «hoy» y cada día del historial llevan `recorrido`: `inicio`, `fin`, `duracion_min`, `distancia_m`, `lecturas` y `parques` |
+| `GET /yo/recorrido?fecha=AAAA-MM-DD` o `GET /yo/recorrido?desde=…&hasta=…&nodo=RSP-XXXX` | Resumen de las temperaturas del día en Madrid o de un trayecto del usuario autenticado. El intervalo usa milisegundos UTC, ambos extremos incluidos, hasta 7 días. Añade `mediciones` en orden temporal con `tipo` (`temp`), `valor`, `momento` (ms UTC), `lat`, `lng`, `zona` y `origen`. |
 | `PUT /yo/seguimiento` `{favoritos: [zona], alertas: [{zona, magnitud, condicion, valor}]}` | Guarda en la cuenta los parques que sigues y sus alertas por magnitud (sustituye la lista; máximo 50 parques). |
 | `POST /yo/alertas/emitidas` `{zona, magnitud, valor, momento, origen}` | Registra un aviso de una alerta configurada a partir de una lectura reciente. El historial publica el dato sin identificar a la cuenta. |
 | `DELETE /yo` | Borrar la cuenta (no con un sensor prestado) |

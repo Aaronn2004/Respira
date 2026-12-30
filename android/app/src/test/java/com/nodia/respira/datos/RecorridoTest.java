@@ -26,22 +26,22 @@ public class RecorridoTest {
         assertEquals(Recorrido.MAX_PUNTOS, r.ruta.size());
     }
 
-    // Cada punto lleva la última lectura de cada magnitud; una lectura nueva colorea el último punto
+    // Una nueva temperatura modifica el último punto y se conserva al avanzar.
     @Test
     public void lasLecturasViajanConLaRuta() {
         Recorrido r = new Recorrido("RSP-4F7K", "10:42");
-        r.medir("ruido", 50);                               // antes de tener posición
+        assertNull(r.ultimaTemperatura());
+        r.medir(21.5);
         assertTrue(r.anotar(39.0000, -0.1600));
-        assertEquals(50.0, Recorrido.valor(r.ruta.get(0), "ruido"), 1e-9);
-        assertNull(Recorrido.valor(r.ruta.get(0), "o3"));
-        r.medir("o3", 0.07);                                // llega sin moverse: al último punto
-        assertEquals(0.07, Recorrido.valor(r.ruta.get(0), "o3"), 1e-9);
+        assertEquals(21.5, r.ruta.get(0)[2], 1e-9);
+        r.medir(25);
+        assertEquals(25, r.ruta.get(0)[2], 1e-9);
         assertTrue(r.anotar(39.0001, -0.1600));
-        r.medir("ruido", 70);
-        assertEquals(50.0, Recorrido.valor(r.ruta.get(0), "ruido"), 1e-9);
-        assertEquals(70.0, Recorrido.valor(r.ruta.get(1), "ruido"), 1e-9);
-        assertEquals(0.07, Recorrido.valor(r.ruta.get(1), "o3"), 1e-9);   // se arrastra
-        r.medir("no2", 30);                                 // gas sin sensor: se ignora
-        assertNull(Recorrido.valor(new double[]{39, -0.16}, "ruido"));      // rutas antiguas sin valores
+        assertEquals(25, r.ruta.get(1)[2], 1e-9);
+        r.medir(33);
+        r.medir(Double.NaN);
+        assertEquals(25, r.ruta.get(0)[2], 1e-9);
+        assertEquals(33, r.ruta.get(1)[2], 1e-9);
+        assertEquals(33, r.ultimaTemperatura(), 1e-9);
     }
 }

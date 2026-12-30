@@ -313,6 +313,9 @@ try {
             }
             responder(200, $out);
         }
+        if ($metodo === 'GET' && $ruta === '/yo/recorrido') {
+            responder(200, $puntos->detalleRecorrido($yo, $_GET));
+        }
         if ($metodo === 'DELETE' && $n === 1) {
             $cuentas->borrarCuenta($yo);
             responder(200, ['ok' => true]);

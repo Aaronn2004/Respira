@@ -103,11 +103,64 @@ class Puntos extends Base {
     public function calcularDia(string $usuarioId, string $dia, ?int $hastaMs = null): array {
         $ini = self::inicioDia($dia);
         $fin = $hastaMs ?? self::inicioDia(self::sumarDias($dia, 1));
-        // Un punto por anuncio (las 3 magnitudes de un mismo instante llegan juntas)
-        $filas = $this->filas("SELECT m.fecha_medicion AS medida_en, m.lat, m.lng, z.tipo AS tipo_zona, z.nombre AS nombre_zona
+        return self::calcular($this->mediciones($usuarioId, $ini, $fin));
+    }
+
+    // El historial usa el día local. Al acabar, el móvil conoce los límites del trayecto
+    // y el sensor, incluso si se han hecho varios paseos o se ha cruzado la medianoche.
+    public function detalleRecorrido(array $usuario, array $consulta): array {
+        self::exigirRol($usuario, ['vecino', 'trabajador']);
+        $ahora = $this->ahora();
+        $nodo = null;
+        if (isset($consulta['fecha'])) {
+            $dia = $consulta['fecha'];
+            if (!is_string($dia) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $dia)
+                || !checkdate((int) substr($dia, 5, 2), (int) substr($dia, 8), (int) substr($dia, 0, 4))) {
+                throw new DatosNoValidosException('Fecha de recorrido incorrecta.', 'fecha');
+            }
+            $ini = self::inicioDia($dia);
+            $fin = self::inicioDia(self::sumarDias($dia, 1));
+        } else {
+            $ini = filter_var($consulta['desde'] ?? null, FILTER_VALIDATE_INT);
+            $fin = filter_var($consulta['hasta'] ?? null, FILTER_VALIDATE_INT);
+            $nodo = $consulta['nodo'] ?? null;
+            if (!$ini || !$fin || $ini < 0 || $fin < $ini || $fin - $ini > 7 * 86400000
+                || !is_string($nodo) || !preg_match('/^RSP-[A-Z0-9]{4}$/D', $nodo)) {
+                throw new DatosNoValidosException('Intervalo o sensor de recorrido incorrecto.');
+            }
+            $fin++; // El instante final también pertenece al recorrido.
+        }
+        $filas = $this->mediciones($usuario['id'], $ini, min($fin, $ahora), $nodo, true);
+        $resumen = self::recorridoJSON(self::calcular($filas));
+        $resumen['mediciones'] = [];
+        foreach ($filas as $f) {
+            $resumen['mediciones'][] = [
+                'tipo' => $f['tipo'], 'valor' => (float) $f['valor'], 'momento' => self::msDeFechaBD($f['medida_en']),
+                'lat' => $f['lat'] === null ? null : (float) $f['lat'],
+                'lng' => $f['lng'] === null ? null : (float) $f['lng'],
+                'zona' => $f['nombre_zona'], 'origen' => $f['origen']
+            ];
+        }
+        return $resumen;
+    }
+
+    private function mediciones(string $usuarioId, int $ini, int $fin, ?string $nodo = null,
+                                bool $soloTemperatura = false): array {
+        $params = [$usuarioId, self::fechaBD($ini), self::fechaBD($fin)];
+        $filtro = $soloTemperatura ? " AND m.tipo = 'temp'" : '';
+        if ($nodo !== null) {
+            $filtro .= ' AND m.id_nodo = ?';
+            $params[] = $nodo;
+        }
+        return $this->filas("SELECT m.fecha_medicion AS medida_en, m.lat, m.lng, m.tipo, m.valor, m.origen,
+                z.tipo AS tipo_zona, z.nombre AS nombre_zona
             FROM {$this->p}medicion m LEFT JOIN {$this->p}zona z ON z.id = m.zona_id
-            WHERE m.portador_id = ? AND m.fecha_medicion >= ? AND m.fecha_medicion < ?
-            ORDER BY m.fecha_medicion", [$usuarioId, self::fechaBD($ini), self::fechaBD($fin)]);
+            WHERE m.portador_id = ? AND m.fecha_medicion >= ? AND m.fecha_medicion < ?$filtro
+            ORDER BY m.fecha_medicion, m.id", $params);
+    }
+
+    private static function calcular(array $filas): array {
+        // Un punto por anuncio (las 3 magnitudes de un mismo instante llegan juntas)
         $puntos = [];
         $parques = [];
         foreach ($filas as $f) {

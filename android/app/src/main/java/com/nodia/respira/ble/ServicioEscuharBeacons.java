@@ -576,8 +576,8 @@ public class ServicioEscuharBeacons extends Service {
             return;
         }
         long ahora = System.currentTimeMillis();
-        ultimaRecepcion = ahora;
         if (enCampo) {
+            ultimaRecepcion = ahora;
             MedicionCampo dato = MedicionCampo.desdeTrama(trama);
             if (dato != null) {
                 conexionCampo.conectar(resultado);
@@ -585,6 +585,7 @@ public class ServicioEscuharBeacons extends Service {
             }
             return;
         }
+        // El ensayo de campo admite otras tramas. En un recorrido solo se registra temperatura.
         if (recibeTemperaturaCampo && trama.getTipoMedicion() == MedicionCampo.TEMPERATURA) {
             MedicionCampo dato = MedicionCampo.desdeTrama(trama);
             if (dato != null) {
@@ -593,8 +594,10 @@ public class ServicioEscuharBeacons extends Service {
             }
             return;
         }
+        if (trama.getTipoMedicion() != Medicion.TIPO_TEMPERATURA) return;
         Medicion medicion = Medicion.desdeTrama(trama, codigoSensor, ahora);
         if (medicion == null) return;
+        ultimaRecepcion = ahora;
         guardarRecorrido(medicion, trama.getTipoMedicion(), trama.getContador(), resultado.getRssi(), ahora);
     }
 
@@ -624,7 +627,7 @@ public class ServicioEscuharBeacons extends Service {
             return;
         }
         ultimoContadorPorTipo.put(tipo, contador);
-        repo.anotarUltimoValor(medicion.getMagnitud(), medicion.getValor());
+        repo.anotarTemperatura(medicion.getValor());
         repo.anotarPunto(l.getLatitude(), l.getLongitude());   // ruta de hoy, solo en este móvil
         repo.estadoSensor(Recorrido.ACTIVO);
     }

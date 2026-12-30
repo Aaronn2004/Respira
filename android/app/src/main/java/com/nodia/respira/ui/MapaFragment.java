@@ -549,7 +549,9 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                         + MapaCalor.RADIO_M + " m alrededor · toca uno para ver el valor" + (repo.calor().simulado ? " · incluye simuladas" : "")
                         + "\nEtiquetas: última hora por zona";
             }
-            if (!repo.ruta().isEmpty()) nota += "\nLínea: tu recorrido de hoy con tus mediciones (solo lo ves tú)";
+            if (!repo.ruta().isEmpty() && (general || magnitud == Magnitud.TEMP)) {
+                nota += "\nLínea: temperatura de tu recorrido (solo la ves tú)";
+            }
             if (enCalor()) {
                 pintarLeyendaCalor();
             } else {
@@ -1094,7 +1096,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     // --------------------------------------------------------------
     private void dibujarRuta() {
         List<double[]> ruta = repo.ruta();
-        if (ruta.isEmpty()) return;
+        if (ruta.isEmpty() || (!general && magnitud != Magnitud.TEMP)) return;
         Context c = requireContext();
         // Borde blanco debajo para que el color se lea sobre el mapa y sobre el calor.
         PolylineOptions fondo = new PolylineOptions().width(Ui.dp(c, 9)).color(0xFFFFFFFF).zIndex(6)
@@ -1123,18 +1125,11 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     }
 
     // --------------------------------------------------------------
-    // # Nivel de un punto de la ruta con el filtro actual. «General» = media de niveles,
-    // # igual que Zona.nivelGeneral(). Los gases simulados no los mide el sensor: sin datos.
+    // # El recorrido privado solo contiene temperatura.
     // punto: [R] --> nivelPunto() --> Nivel
     // --------------------------------------------------------------
     private Nivel nivelPunto(double[] punto) {
-        if (!general) return magnitud.simulada ? Nivel.NINGUNO : magnitud.nivel(Recorrido.valor(punto, magnitud.id));
-        int suma = 0, cantidad = 0;
-        for (Magnitud m : Magnitud.delNodo()) {
-            Nivel n = m.nivel(Recorrido.valor(punto, m.id));
-            if (n != Nivel.NINGUNO) { suma += n.ordinal(); cantidad++; }
-        }
-        return cantidad == 0 ? Nivel.NINGUNO : Nivel.values()[(int) Math.round(suma / (double) cantidad)];
+        return Magnitud.TEMP.nivel(Double.isFinite(punto[2]) ? punto[2] : null);
     }
 
     // --------------------------------------------------------------
