@@ -29,6 +29,7 @@
 // # tipos: Base.php (Valor, Registro, Ausente, Error y capacidades lógicas).
 
 require_once __DIR__ . '/Base.php';
+require_once __DIR__ . '/EscenariosSimulados.php';
 
 // Base <--- Simulador
 class Simulador extends Base {
@@ -46,16 +47,27 @@ class Simulador extends Base {
     const NODOS_RUIDO = ['RSP-L1MP', 'RSP-B12A'];
 
     private $marca;      // fichero con la hora de la última pasada (para no consultar la BD en cada petición)
+    private bool $activa;
+    private bool $variada;
+
+    // Un valor de texto como 'false' no debe activar la simulación.
+    public static function activa(array $opciones): bool {
+        return !array_key_exists('simulacion', $opciones) || $opciones['simulacion'] === true;
+    }
 
     // --------------------------------------------------------------
     // # effects: inicializa el estado y la conexión.
-    // + bd: Conexion, prefijo: Text, reloj: Reloj | Ausente, marca: Text | Ausente
+    // + bd: Conexion, prefijo: Text, reloj: Reloj | Ausente, marca: Text | Ausente, opciones: Registro
     //     -->
     //         __construct() -->
     // --------------------------------------------------------------
-    public function __construct(PDO $bd, string $prefijo = '', ?callable $reloj = null, ?string $marca = null) {
+    public function __construct(PDO $bd, string $prefijo = '', ?callable $reloj = null, ?string $marca = null,
+                                array $opciones = []) {
         parent::__construct($bd, $prefijo, $reloj);
         $this->marca = $marca;
+        $this->activa = self::activa($opciones);
+        $this->variada = ($opciones['simulacion'] ?? false) === true
+            && ($opciones['simulacion_variada'] ?? false) === true;
     }
 
     // ---------- números «aleatorios» deterministas ----------
@@ -85,13 +97,13 @@ class Simulador extends Base {
     }
 
     // --------------------------------------------------------------
-    // + z: Registro, mag: Text, ms: Instante
+    // + z: Registro, mag: Text, ms: Instante, episodioGeneral: B
     //     -->
     //         medida() --x
     //     <--
     //     R
     // --------------------------------------------------------------
-    public static function medida(array $z, string $mag, int $ms): float {
+    public static function medida(array $z, string $mag, int $ms, bool $episodioGeneral = true): float {
         $l = new DateTime('@' . intdiv($ms, 1000));
         $l->setTimezone(new DateTimeZone(self::ZONA_HORARIA));
         $h = (int) $l->format('G') + (int) $l->format('i') / 60;
@@ -102,7 +114,9 @@ class Simulador extends Base {
         if ($mag === 'o3') {
             // fondo + subida por la tarde (sol); algunos días, episodio de ozono
             $base = ($parque ? 0.044 : 0.038) + (self::azar("$id|o3") - 0.5) * 0.008;
-            $episodio = self::azar("o3|$dia") < 0.22 ? 0.030 + self::azar("o3|$dia|$id") * 0.012 : 0.0;
+            // En la demostración variada el episodio es local, no simultáneo en todas las zonas.
+            $episodio = $episodioGeneral && self::azar("o3|$dia") < 0.22
+                ? 0.030 + self::azar("o3|$dia|$id") * 0.012 : 0.0;
             $v = $base - 0.016 + (0.034 + $episodio) * self::campana($h, 15.5, 2.8) + $ruido01 * 0.006;
             return round(max(0.004, $v), 3);
         }
@@ -195,16 +209,24 @@ class Simulador extends Base {
     //     N | Error
     // --------------------------------------------------------------
     public function alDia(bool $forzar = false): int {
+        if (!$this->activa) {
+            return 0;
+        }
         if ($this->marca === null) {
             return $this->rellenar($this->ahora())[0];
         }
-        $fichero = fopen($this->marca, 'c+');
-        if ($fichero === false) {
+        // Un solo bloqueo por BD incluso si cambia el modo, pero marcas de frescura independientes.
+        $bloqueo = fopen($this->marca, 'c+');
+        if ($bloqueo === false) {
             throw new ErrorDeAlmacenamientoException('No se pudo abrir la marca de la simulación.');
         }
         try {
-            if (!flock($fichero, LOCK_EX | LOCK_NB)) {
+            if (!flock($bloqueo, LOCK_EX | LOCK_NB)) {
                 return 0;
+            }
+            $fichero = $this->variada ? fopen($this->marca . '.variada', 'c+') : $bloqueo;
+            if (!$fichero) {
+                throw new ErrorDeAlmacenamientoException('No se pudo abrir la marca de los escenarios.');
             }
             $ahora = $this->ahora();
             $marca = explode('|', (string) stream_get_contents($fichero));
@@ -218,7 +240,10 @@ class Simulador extends Base {
             fwrite($fichero, $ahora . '|' . ($completo ? '1' : '0') . '|' . self::VERSION_MAPA);
             return $total;
         } finally {
-            fclose($fichero);
+            if ($this->variada && isset($fichero) && is_resource($fichero)) {
+                fclose($fichero);
+            }
+            fclose($bloqueo);
         }
     }
 
@@ -243,10 +268,15 @@ class Simulador extends Base {
         }
         $ruido = array_values(array_intersect($nodos, self::NODOS_RUIDO)) ?: [$nodos[0]];
         $total = 0;
-        $zonas = $this->filas("SELECT id, tipo, etiqueta_lat, etiqueta_lng FROM {$this->p}zona");
+        $area = $this->variada ? ', area' : '';
+        $zonas = $this->filas("SELECT id, tipo, etiqueta_lat, etiqueta_lng{$area} FROM {$this->p}zona");
         foreach ($zonas as $z) {
             if (in_array($z['id'], self::SIN_DATOS, true)) {
                 continue;
+            }
+            $escenario = $this->variada ? new EscenariosSimulados($z) : null;
+            if ($escenario !== null && !$escenario->tienePosiciones()) {
+                continue;   // No atribuir una posición sin verificar a esta zona.
             }
             $hasta = $ahora - (self::RETRASO[$z['id']] ?? 0);
             $tope = $ahora - self::DIAS * self::DIA_MS;
@@ -273,13 +303,21 @@ class Simulador extends Base {
                             continue;
                         }
                         $k = intdiv($t, self::PASO_MS);
+                        if ($escenario === null) {
+                            $lat = (float) $z['etiqueta_lat'] + (self::azar("la|$k|{$z['id']}") - 0.5) * 0.0006;
+                            $lng = (float) $z['etiqueta_lng'] + (self::azar("ln|$k|{$z['id']}") - 0.5) * 0.0006;
+                        } else {
+                            [$lat, $lng, $intensidad] = $escenario->muestra($t);
+                        }
+                        $f = self::fechaBD($t);
                         foreach ($grupo as $m) {
                             $lista = $m === 'ruido' ? $ruido : $nodos;
                             $nodo = $lista[$k % count($lista)];
-                            $lat = (float) $z['etiqueta_lat'] + (self::azar("la|$k|{$z['id']}") - 0.5) * 0.0006;
-                            $lng = (float) $z['etiqueta_lng'] + (self::azar("ln|$k|{$z['id']}") - 0.5) * 0.0006;
-                            $f = self::fechaBD($t);
-                            $filas[] = [$nodo, $m, self::medida($z, $m, $t), $f, round($lat, 6), round($lng, 6), $z['id']];
+                            $valor = self::medida($z, $m, $t, !$this->variada);
+                            if ($escenario !== null) {
+                                $valor = $escenario->valor($m, $valor, $intensidad);
+                            }
+                            $filas[] = [$nodo, $m, $valor, $f, round($lat, 6), round($lng, 6), $z['id']];
                         }
                     }
                 }

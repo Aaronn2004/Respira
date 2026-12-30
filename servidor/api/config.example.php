@@ -22,8 +22,11 @@ return [
     'enlaces_limites_dir' => '',
     // Mediciones simuladas para que todas las zonas tengan datos (salvo las
     // que enseñan «Sin datos» y «Antiguo»). Se marcan como 'simulado' y los
-    // datos reales mandan sobre ellas. false = solo datos reales.
+    // datos reales mandan sobre ellas. false = no genera nuevas lecturas simuladas.
     'simulacion' => true,
+    // Solo en una BD de demostración aislada, con ambos interruptores a true.
+    // Los episodios son ficticios. Cambiar de modo no reemplaza el historial.
+    'simulacion_variada' => false,
     // Opcional. Remitente de los correos (Plesk tiene que poder enviar desde él).
     // 'correo_remitente' => 'no-responder@tu-dominio',
     // Opcional y recomendado. Envío de correos (alta de trabajadores) con una cuenta de Gmail.

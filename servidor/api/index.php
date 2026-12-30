@@ -89,7 +89,8 @@ function config(): array {
     $dsn = getenv('RESPIRA_DSN');            // tests: sqlite
     if ($dsn) {
         $c = ['pdo' => new PDO($dsn), 'prefijo' => getenv('RESPIRA_PREFIJO') ?: '', 'url_web' => 'http://localhost/web/',
-            'simulacion' => getenv('RESPIRA_SIMULACION') === '1', 'bd' => $dsn];
+            'simulacion' => getenv('RESPIRA_SIMULACION') === '1',
+            'simulacion_variada' => getenv('RESPIRA_SIMULACION_VARIADA') === '1', 'bd' => $dsn];
     } else {
         $f = __DIR__ . '/config.php';
         if (!file_exists($f)) {
@@ -186,9 +187,11 @@ try {
     $comunidad = new Comunidad($bd, $pre);
     $flota = new Flota($bd, $pre);
     // Datos simulados (Simulador.php): por defecto sí; 'simulacion' => false en config.php para quitarlos
-    if ($cfg['simulacion'] ?? true) {
+    if (Simulador::activa($cfg)) {
         try {
-            (new Simulador($bd, $pre, null, sys_get_temp_dir() . '/respira_sim_' . md5((string) ($cfg['bd'] ?? '') . $pre) . '.txt'))->alDia();
+            $marca = sys_get_temp_dir() . '/respira_sim_' . md5((string) ($cfg['bd'] ?? '') . $pre) . '.txt';
+            $opciones = array_intersect_key($cfg, ['simulacion' => true, 'simulacion_variada' => true]);
+            (new Simulador($bd, $pre, null, $marca, $opciones))->alDia();
         } catch (Throwable $e) {
             error_log('[Respira] Simulador: ' . $e->getMessage());
         }
@@ -251,7 +254,7 @@ try {
         responder(200, $puntos->regalos());
     }
     if ($metodo === 'GET' && $ruta === '/percepciones') {
-        responder(200, $comunidad->percepciones($yo, $cfg['simulacion'] ?? true));
+        responder(200, $comunidad->percepciones($yo, Simulador::activa($cfg)));
     }
 
     // ---------------- cuentas ----------------
