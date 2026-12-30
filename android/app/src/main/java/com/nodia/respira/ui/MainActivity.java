@@ -40,6 +40,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (Huella.bloquear(this)) return; // huella activada: primero la pantalla de la huella
         setContentView(R.layout.activity_main);
         Ui.insets(findViewById(R.id.contenedor), true, false);
         Notificaciones.crearCanales(this);

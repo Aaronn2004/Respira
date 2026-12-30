@@ -143,6 +143,8 @@ public final class Repositorio {
     private final Map<String, Alerta> alertas = new LinkedHashMap<>();
     private final Map<String, Long> alertaAvisada = new HashMap<>();
     private boolean onboardingVisto;
+    private boolean huellaActiva;           // pedir la huella al abrir la app (solo en este móvil)
+    private boolean huellaPreguntada;       // ya se ofreció activarla con esta sesión
     private Recorrido recorrido;
     private AvisoDeAlerta avisoDeAlerta;
 
@@ -912,6 +914,43 @@ public final class Repositorio {
     }
 
     // ==============================================================
+    // Entrar con huella (solo en este móvil; la huella la guarda Android)
+    // ==============================================================
+    // --------------------------------------------------------------
+    // +
+    //     huellaActiva() <--
+    //       <--
+    //   B
+    // --------------------------------------------------------------
+    public synchronized boolean huellaActiva() {
+        return huellaActiva && haySesion();
+    }
+
+    // --------------------------------------------------------------
+    // +
+    //     huellaPreguntada() <--
+    //       <--
+    //   B
+    // --------------------------------------------------------------
+    public synchronized boolean huellaPreguntada() {
+        return huellaPreguntada;
+    }
+
+    // --------------------------------------------------------------
+    // # effects: lee o escribe preferencias locales; notifica en el hilo principal.
+    // + activa: B
+    //       -->
+    //     activarHuella() -->
+    // --------------------------------------------------------------
+    public void activarHuella(boolean activa) {
+        synchronized (this) {
+            huellaActiva = activa;
+            huellaPreguntada = true;
+        }
+        cambio();
+    }
+
+    // ==============================================================
     // Sesión y cuenta (servidor)
     // ==============================================================
     // --------------------------------------------------------------
@@ -992,6 +1031,9 @@ public final class Repositorio {
             sensorPrestado = null;
             prestamoHasta = 0;
             mias.clear();
+            // La huella va unida a la sesión: con otra sesión se vuelve a ofrecer
+            huellaActiva = false;
+            huellaPreguntada = false;
         }
         cambio();
     }
@@ -2038,6 +2080,8 @@ public final class Repositorio {
             o.put("alertaAvisada", av);
             o.put("avisosPendientes", new JSONArray(avisosPendientes));
             o.put("onboarding", onboardingVisto);
+            o.put("huella", huellaActiva);
+            o.put("huellaPreguntada", huellaPreguntada);
             o.put("segPendiente", seguimientoPendiente);
             o.put("segFusionar", fusionarSeguimiento);
             if (recorrido != null) {
@@ -2161,6 +2205,8 @@ public final class Repositorio {
             alertas.put(alerta.clave(), alerta);
         }
         onboardingVisto = o.optBoolean("onboarding", false);
+        huellaActiva = o.optBoolean("huella", false);
+        huellaPreguntada = o.optBoolean("huellaPreguntada", false);
     }
 
     // Versión 1 (datos de demostración en el móvil): solo se conservan
