@@ -283,7 +283,7 @@
   const PANEL = ['admin', 'tecnico', 'reparto'];
   const DATOS_VISTA = {
     panel: ['SENS', 'LOANS'],
-    'panel-sensores': ['SENS'],
+    'panel-sensores': ['SENS', 'LOANS', 'APPUSERS'],
     'panel-editar': ['SENS'],
     'panel-prestamos': ['SENS', 'LOANS', 'APPUSERS', 'PUNTOS_REPARTO'],
     'panel-puntos': ['RULES'],

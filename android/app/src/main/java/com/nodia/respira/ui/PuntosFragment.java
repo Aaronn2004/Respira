@@ -71,7 +71,8 @@ public class PuntosFragment extends Pestana {
             if (m.nota != null) {
                 sub += "\n" + m.nota;
             }
-            LinearLayout f = Ui.fila(h, m.fecha, sub, null);
+            LinearLayout f = Ui.fila(h, m.fecha, sub, m.fechaIso == null || m.recorrido == null || m.recorrido.vacio()
+                    ? null : v -> ResumenRecorridoActivity.abrirDia(requireContext(), m.fechaIso));
             Ui.insignia(f, (m.puntos > 0 ? "+" : "") + m.puntos, m.puntos < 0 ? Nivel.ALTO : Nivel.BAJO);
         }
         Ui.nota(c, "Cómo se ganan: 1 punto cada " + cuenta.minPorPunto + " minutos válidos"

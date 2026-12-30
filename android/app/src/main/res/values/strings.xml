@@ -14,4 +14,23 @@
     <string name="canal_recorrido">Recorrido con sensor</string>
     <string name="canal_puntos">Puntos</string>
     <string name="nota_privacidad_mapa">Es la media de lo que han medido los portadores al pasar por esta zona. No se publica el recorrido de nadie. «Sin datos» no significa aire limpio.</string>
+    <string name="modo_puntos">Puntos</string>
+    <string name="modo_calor">Mapa de calor</string>
+    <string name="calor_general">Elige una magnitud para ver el mapa de calor</string>
+    <string name="calor_titulo">%1$s (%2$s) · Últimas 24 h</string>
+    <string name="calor_info">Cómo leer el mapa de calor</string>
+    <string name="calor_nota">El color representa una estimación por interpolación de las medias por minuto. Las etiquetas muestran la media de cada zona durante las últimas 24 horas.\n\nToca el punto de color o mantén pulsada una zona para ver sus detalles. Las áreas transparentes no tienen cobertura suficiente.</string>
+    <string name="calor_bajo">Bajo &lt;%1$s</string>
+    <string name="calor_medio">Medio %1$s–&lt;%2$s</string>
+    <string name="calor_alto">Alto ≥%1$s</string>
+    <string name="calor_simulado">Datos simulados.</string>
+    <string name="calor_mixto">Incluye datos simulados.</string>
+    <string name="calor_sin_datos">Sin suficientes puntos para interpolar.</string>
+    <string name="calor_sin_red">Sin conexión.</string>
+    <string name="calor_zoom">Acerca el mapa para ver la interpolación.</string>
+    <string name="calor_media">Media 24 h: %1$s %2$s</string>
+    <string name="calor_sin_media">Sin media de 24 h</string>
+    <string name="calor_minuto">Punto cercano · media de un minuto</string>
+    <string name="calor_detalle">Valor del minuto publicado, sin interpolar.</string>
+    <string name="calor_ruta">Línea: tu recorrido privado.</string>
 </resources>

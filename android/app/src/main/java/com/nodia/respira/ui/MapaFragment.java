@@ -75,6 +75,8 @@ import com.nodia.respira.datos.Repositorio;
 import com.nodia.respira.datos.Usuario;
 import com.nodia.respira.datos.Zona;
 import com.nodia.respira.datos.ZonasCosta;
+import com.nodia.respira.ui.mapa.EscalaCalor;
+import com.nodia.respira.ui.mapa.TeselasCalorContinuo;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -108,6 +110,13 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     private boolean capaComunidad = false;
     private boolean en3d = false;
     private boolean general = true;
+    private boolean prefiereCalor;
+    private MaterialButtonToggleGroup modo;
+    private TeselasCalorContinuo proveedor;
+    private MapaCalor mapaPublicado;
+    private Magnitud tipoPublicado;
+    private static final float ZOOM_DETALLE = 17f;
+    private boolean lejos;
     private boolean encuadreInicial;
     private CameraPosition camaraGuardada;
     private String firmaDibujo;
@@ -181,6 +190,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                              @Nullable Bundle savedInstanceState) {
         if (savedInstanceState != null) {
             general = savedInstanceState.getBoolean("general", true);
+            prefiereCalor = savedInstanceState.getBoolean("calor");
             capaComunidad = savedInstanceState.getBoolean("comunidad");
             filtroPercepcion = savedInstanceState.getString("filtro", "todos");
             en3d = savedInstanceState.getBoolean("perspectiva");
@@ -208,6 +218,20 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         leyenda.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         franja = v.findViewById(R.id.franja);
         botonCuenta = v.findViewById(R.id.cuenta);
+        modo = v.findViewById(R.id.modo_mapa);
+        v.findViewById(R.id.info_calor).setOnClickListener(boton ->
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.calor_info)
+                        .setMessage(getString(R.string.calor_nota) + (repo.ruta().isEmpty() ? ""
+                                : "\n\n" + getString(R.string.calor_ruta)))
+                        .setPositiveButton(android.R.string.ok, null).show());
+        modo.addOnButtonCheckedListener((grupo, id, marcado) -> {
+            if (!marcado || general || capaComunidad) return;
+            boolean elegido = id == R.id.modo_calor;
+            if (elegido == prefiereCalor) return;
+            prefiereCalor = elegido;
+            refrescar();
+        });
 
         MaterialButtonToggleGroup capa = v.findViewById(R.id.capa);
         capa.check(capaComunidad ? R.id.capa_comunidad : R.id.capa_mediciones);
@@ -251,7 +275,9 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         }
         SupportMapFragment smf = (SupportMapFragment) getChildFragmentManager().findFragmentById(R.id.mapa);
         if (smf != null) {
-            smf.getMapAsync(this);
+            smf.getMapAsync(listo -> {
+                if (getView() == v) onMapReady(listo);
+            });
         }
     }
 
@@ -304,6 +330,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     public void onSaveInstanceState(@NonNull Bundle estado) {
         super.onSaveInstanceState(estado);
         estado.putBoolean("general", general);
+        estado.putBoolean("calor", prefiereCalor);
         estado.putBoolean("comunidad", capaComunidad);
         estado.putBoolean("perspectiva", en3d);
         estado.putString("filtro", filtroPercepcion);
@@ -318,7 +345,17 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     // --------------------------------------------------------------
     @Override
     public void onDestroyView() {
-        if (mapa != null) camaraGuardada = mapa.getCameraPosition();
+        liberarCalor();
+        if (mapa != null) {
+            camaraGuardada = mapa.getCameraPosition();
+            mapa.setOnCameraIdleListener(null);
+            mapa.setOnMapClickListener(null);
+            mapa.setOnMapLongClickListener(null);
+            mapa.setOnPolygonClickListener(null);
+            mapa.setOnMarkerClickListener(null);
+            mapa.clear();
+        }
+        modo = null;
         mapa = null;
         cabecera = null;
         pie = null;
@@ -398,16 +435,37 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         mapa.setBuildingsEnabled(true);
         mapa.setIndoorEnabled(false);
         mapa.setMinZoomPreference(10f);
-        mapa.setOnCameraIdleListener(this::actualizarEtiquetas);
+        mapa.setOnCameraIdleListener(() -> {
+            if (mapa != googleMap) return;
+            actualizarEtiquetas();
+            boolean alejado = mapa.getCameraPosition().zoom < TeselasCalorContinuo.ZOOM_MINIMO;
+            if (lejos != alejado) {
+                lejos = alejado;
+                if (enCalor()) pintarLeyendaCalor();
+            }
+        });
         encuadreInicial = camaraGuardada != null;
         if (camaraGuardada != null) {
             mapa.moveCamera(CameraUpdateFactory.newCameraPosition(camaraGuardada));
         }
 
+        lejos = mapa.getCameraPosition().zoom < TeselasCalorContinuo.ZOOM_MINIMO;
+        if (enCalor()) pintarLeyendaCalor();
+        mapa.setOnMapLongClickListener(p -> {
+            if (!enCalor() || mapa != googleMap) return;
+            Zona elegida = null;
+            for (Zona z : repo.zonas()) {
+                if (!z.contiene(p.latitude, p.longitude)) continue;
+                elegida = z;
+                if (z.esParque()) break;
+            }
+            if (elegida != null) mostrarZona(elegida.id);
+        });
         mapa.setOnMapClickListener(p -> {
             if (capaComunidad) return;
             MapaCalor.Celda celda = repo.calor().cercana(p.latitude, p.longitude, general ? null : magnitud);
-            if (celda != null) mostrarCelda(celda);
+            if (celda != null && (!enCalor() || TeselasCalorContinuo.admite(celda, magnitud,
+                    repo.calor().simulado))) mostrarCelda(celda);
         });
         mapa.setOnPolygonClickListener(p -> {
             Object tag = p.getTag();
@@ -462,6 +520,13 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             return;
         }
         Usuario u = repo.usuario();
+        modo.setVisibility(capaComunidad ? View.GONE : View.VISIBLE);
+        if (!general) modo.findViewById(R.id.modo_calor).setEnabled(true);
+        modo.check(enCalor() ? R.id.modo_calor : R.id.modo_puntos);
+        if (general) modo.findViewById(R.id.modo_calor).setEnabled(false);
+        getView().findViewById(R.id.barra_calor).setVisibility(enCalor() ? View.VISIBLE : View.GONE);
+        getView().findViewById(R.id.cortes_calor).setVisibility(enCalor() ? View.VISIBLE : View.GONE);
+        getView().findViewById(R.id.info_calor).setVisibility(enCalor() ? View.VISIBLE : View.GONE);
         botonCuenta.setText(u == null ? "Entrar" : u.nombre.substring(0, 1).toUpperCase());
         botonCuenta.setOnClickListener(x -> startActivity(new Intent(requireContext(),
                 u == null ? LoginActivity.class : CuentaActivity.class)));
@@ -484,9 +549,16 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                         + MapaCalor.RADIO_M + " m alrededor · toca uno para ver el valor" + (repo.calor().simulado ? " · incluye simuladas" : "")
                         + "\nEtiquetas: última hora por zona";
             }
-            if (!repo.ruta().isEmpty()) nota += "\nLínea: tu recorrido de hoy con tus mediciones (solo lo ves tú)";
-            leyenda.setText(leyenda(general ? "Estado general · última hora"
-                    : magnitud.nombre + " (" + magnitud.unidad + ") · última hora", nota, true));
+            if (!repo.ruta().isEmpty() && (general || magnitud == Magnitud.TEMP)) {
+                nota += "\nLínea: temperatura de tu recorrido (solo la ves tú)";
+            }
+            if (enCalor()) {
+                pintarLeyendaCalor();
+            } else {
+                if (general) nota += "\n" + getString(R.string.calor_general);
+                leyenda.setText(leyenda(general ? "Estado general · última hora"
+                        : magnitud.nombre + " (" + magnitud.unidad + ") · última hora", nota, true));
+            }
             Recorrido r = repo.recorrido();
             if (r != null && r.enCurso()) {
                 franja.setText("● Enviando datos · " + r.enviadas + " mediciones hoy   Ver ›");
@@ -587,11 +659,64 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     // -
     //   dibujar() -->
     // --------------------------------------------------------------
+    private boolean enCalor() {
+        return prefiereCalor && !general && !capaComunidad;
+    }
+
+    private void liberarCalor() {
+        if (proveedor != null) proveedor.cerrar();
+        proveedor = null;
+        mapaPublicado = null;
+        tipoPublicado = null;
+    }
+
+    private EscalaCalor escala() {
+        Context c = requireContext();
+        return new EscalaCalor(magnitud, Ui.color(c, R.color.nivel_bajo),
+                Ui.color(c, R.color.nivel_medio), Ui.color(c, R.color.nivel_alto));
+    }
+
+    private String avisoOrigen() {
+        if (magnitud.simulada || magnitud == Magnitud.RUIDO) return getString(R.string.calor_simulado);
+        return repo.calor().simulado ? getString(R.string.calor_mixto) : "";
+    }
+
+    private void pintarLeyendaCalor() {
+        EscalaCalor escala = escala();
+        int[] colores = new int[97];
+        for (int i = 0; i < colores.length; i++) colores[i] = escala.colorLeyenda(i / 96.0);
+        android.graphics.drawable.GradientDrawable barra = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, colores);
+        barra.setCornerRadius(Ui.dp(requireContext(), 4));
+        requireView().findViewById(R.id.barra_calor).setBackground(barra);
+        String medio = escala.umbral(magnitud.limiteMedio);
+        String alto = escala.umbral(magnitud.limiteAlto);
+        TextView bajo = requireView().findViewById(R.id.corte_bajo);
+        TextView central = requireView().findViewById(R.id.corte_medio);
+        TextView superior = requireView().findViewById(R.id.corte_alto);
+        bajo.setText(getString(R.string.calor_bajo, medio));
+        central.setText(getString(R.string.calor_medio, medio, alto));
+        superior.setText(getString(R.string.calor_alto, alto));
+        MapaCalor datos = repo.calor();
+        boolean suficientes = TeselasCalorContinuo.hayPosicionesDistintas(datos, magnitud);
+        String titulo = getString(R.string.calor_titulo, magnitud.nombre, magnitud.unidad);
+        String nota = avisoOrigen();
+        if (!repo.datosReales()) nota += " " + getString(R.string.calor_sin_red);
+        if (!suficientes) nota += " " + getString(R.string.calor_sin_datos);
+        if (lejos) nota += " " + getString(R.string.calor_zoom);
+        android.text.SpannableStringBuilder texto = new android.text.SpannableStringBuilder();
+        texto.append(titulo, new android.text.style.StyleSpan(Typeface.BOLD), 0);
+        texto.setSpan(new android.text.style.ForegroundColorSpan(Ui.color(requireContext(), R.color.tinta)),
+                0, titulo.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!nota.trim().isEmpty()) texto.append("\n").append(nota.trim());
+        leyenda.setText(texto);
+    }
+
     private void dibujar() {
         if (mapa == null || !isAdded()) return;
         StringBuilder firma = new StringBuilder(capaComunidad + ":" + general + ":" + magnitud + ":"
                 + filtroPercepcion + ":" + zonaSeleccionada + ":" + System.identityHashCode(repo.calor())
-                + ":ruta" + firmaRuta(repo.ruta()));
+                + ":" + enCalor() + ":ruta" + firmaRuta(repo.ruta()));
         if (capaComunidad) {
             for (Percepcion p : repo.percepciones()) {
                 firma.append('|').append(p.id).append(':').append(p.tipo).append(':').append(p.nivel)
@@ -601,11 +726,19 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         } else {
             for (Zona z : repo.zonas()) {
                 firma.append('|').append(z.id);
+                if (enCalor()) {
+                    firma.append(':').append(z.media24h(magnitud)).append(':').append(z.dato(magnitud).origen);
+                    continue;
+                }
                 for (Magnitud m : Magnitud.values()) {
                     firma.append(':').append(z.valor(m)).append(':').append(z.estado(m))
                             .append(':').append(z.dato(m).origen);
                 }
             }
+        }
+        if (proveedor != null && (!enCalor() || tipoPublicado != magnitud || mapaPublicado != repo.calor())) {
+            liberarCalor();
+            firmaDibujo = null;
         }
         if (firma.toString().equals(firmaDibujo)) return;
         firmaDibujo = firma.toString();
@@ -625,8 +758,15 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     private void dibujarZonas() {
         Context c = requireContext();
         MapaCalor calor = repo.calor();
-        boolean conCalor = !calor.celdas.isEmpty();
-        if (conCalor) {
+        boolean conCalor = enCalor() || !calor.celdas.isEmpty();
+        if (enCalor()) {
+            if (proveedor == null) {
+                mapaPublicado = calor;
+                tipoPublicado = magnitud;
+                proveedor = new TeselasCalorContinuo(calor, escala());
+            }
+            mapa.addTileOverlay(new TileOverlayOptions().zIndex(0.5f).fadeIn(false).tileProvider(proveedor));
+        } else if (conCalor) {
             mapa.addTileOverlay(new TileOverlayOptions().zIndex(0.5f).fadeIn(false)
                     .tileProvider(new TeselasCalor(calor, general ? null : magnitud, Ui.color(c, R.color.nivel_bajo),
                             Ui.color(c, R.color.nivel_medio), Ui.color(c, R.color.nivel_alto))));
@@ -634,6 +774,12 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         for (Zona z : repo.zonas()) {
             String estado = general ? z.estado() : z.estado(magnitud);
             Nivel n = general ? z.nivelGeneral() : z.nivel(magnitud);
+            Double media = z.media24h(magnitud);
+            if (enCalor()) {
+                if (magnitud == Magnitud.RUIDO && !"simulado".equals(z.dato(magnitud).origen)) media = null;
+                n = magnitud.nivel(media);
+                estado = "";
+            }
             int color = Ui.color(c, n.color);
             boolean antiguo = Reglas.ESTADO_ANTIGUO.equals(estado);
             boolean sinDatos = n == Nivel.NINGUNO;
@@ -646,7 +792,8 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
                 if (poligono.isEmpty() || poligono.get(0).size() < 3) continue;
                 PolygonOptions po = new PolygonOptions()
                         .addAll(anillo(poligono.get(0)))
-                        .fillColor(ColorUtils.setAlphaComponent(color, seleccionada ? 140 : sinDatos || estimado ? 43 : 82))
+                        .fillColor(enCalor() ? Color.TRANSPARENT :
+                                ColorUtils.setAlphaComponent(color, seleccionada ? 140 : sinDatos || estimado ? 43 : 82))
                         .strokeColor(borde).strokeWidth(Ui.dp(c, seleccionada ? 3 : 1.5f))
                         .zIndex(seleccionada ? 2 : 1).clickable(true);
                 for (int i = 1; i < poligono.size(); i++) po.addHole(anillo(poligono.get(i)));
@@ -660,6 +807,10 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
             boolean simulada = general ? Arrays.stream(Magnitud.delNodo())
                     .anyMatch(m -> "simulado".equals(z.dato(m).origen)) : "simulado".equals(z.dato(magnitud).origen);
             String nota = antiguo ? " · antiguo" : estimado ? " · estimado" : simulada && !sinDatos ? " · simulado" : "";
+            if (enCalor()) {
+                valor = media == null ? getString(R.string.calor_sin_media)
+                        : getString(R.string.calor_media, magnitud.formatear(media), magnitud.unidad);
+            }
             Bitmap imagen = etiqueta(z.nombreCorto(), valor + nota, color, true);
             Marker etiqueta = mapa.addMarker(new MarkerOptions()
                     .position(new LatLng(centro[0], centro[1]))
@@ -681,10 +832,18 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     private void actualizarEtiquetas() {
         if (mapa == null || getView() == null || capaComunidad) return;
         List<RectF> ocupadas = new ArrayList<>();
+        boolean detalle = enCalor() && mapa.getCameraPosition().zoom >= ZOOM_DETALLE;
         List<EtiquetaZona> orden = new ArrayList<>(etiquetas);
         orden.sort((a, b) -> Boolean.compare(zonaSeleccionada != null && zonaSeleccionada.equals(b.marcador.getTag()),
                 zonaSeleccionada != null && zonaSeleccionada.equals(a.marcador.getTag())));
         for (EtiquetaZona e : orden) {
+            boolean seleccionada = zonaSeleccionada != null && zonaSeleccionada.equals(e.marcador.getTag());
+            if (detalle && !seleccionada) {
+                e.marcador.setIcon(e.punto);
+                e.marcador.setAnchor(.5f, 1f);
+                continue;
+            }
+            e.marcador.setAnchor(.5f, .5f);
             android.graphics.Point p = mapa.getProjection().toScreenLocation(e.marcador.getPosition());
             RectF rect = new RectF(p.x - e.ancho / 2f, p.y - e.alto / 2f,
                     p.x + e.ancho / 2f, p.y + e.alto / 2f);
@@ -755,16 +914,18 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
         ScrollView sv = new ScrollView(c);
         LinearLayout col = Ui.columna(c);
         sv.addView(col);
-        Ui.titulo(col, "Un minuto de un recorrido");
+        Ui.titulo(col, enCalor() ? getString(R.string.calor_minuto) : "Un minuto de un recorrido");
         LinearLayout card = Ui.tarjeta(col);
         for (Magnitud m : Magnitud.values()) {
             Double v = celda.valor(m);
+            if (enCalor() && m != magnitud) continue;
             if (v == null) continue;
             Nivel n = m.nivel(v);
             LinearLayout f = Ui.fila(card, m.nombre + " · " + m.formatear(v) + " " + m.unidad, null, null);
             Ui.insignia(f, n.nombre, n);
         }
-        Ui.nota(col, "Media de ese minuto en unos " + MapaCalor.RADIO_M + " m · " + celda.n + " mediciones"
+        if (enCalor()) Ui.nota(col, getString(R.string.calor_detalle) + " " + avisoOrigen());
+        else Ui.nota(col, "Media de ese minuto en unos " + MapaCalor.RADIO_M + " m · " + celda.n + " mediciones"
                 + (calor.simulado ? " · incluye simuladas" : "") + ". Sale cuando el recorrido ha terminado, sin decir quién ni a qué hora.");
         Ui.boton(col, "¿Qué significan estos valores?", Ui.BOTON_TEXTO,
                 x -> TextoActivity.abrir(c, TextoActivity.GUIA));
@@ -935,7 +1096,7 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     // --------------------------------------------------------------
     private void dibujarRuta() {
         List<double[]> ruta = repo.ruta();
-        if (ruta.isEmpty()) return;
+        if (ruta.isEmpty() || (!general && magnitud != Magnitud.TEMP)) return;
         Context c = requireContext();
         // Borde blanco debajo para que el color se lea sobre el mapa y sobre el calor.
         PolylineOptions fondo = new PolylineOptions().width(Ui.dp(c, 9)).color(0xFFFFFFFF).zIndex(6)
@@ -964,18 +1125,11 @@ public class MapaFragment extends Fragment implements OnMapReadyCallback {
     }
 
     // --------------------------------------------------------------
-    // # Nivel de un punto de la ruta con el filtro actual. «General» = media de niveles,
-    // # igual que Zona.nivelGeneral(). Los gases simulados no los mide el sensor: sin datos.
+    // # El recorrido privado solo contiene temperatura.
     // punto: [R] --> nivelPunto() --> Nivel
     // --------------------------------------------------------------
     private Nivel nivelPunto(double[] punto) {
-        if (!general) return magnitud.simulada ? Nivel.NINGUNO : magnitud.nivel(Recorrido.valor(punto, magnitud.id));
-        int suma = 0, cantidad = 0;
-        for (Magnitud m : Magnitud.delNodo()) {
-            Nivel n = m.nivel(Recorrido.valor(punto, m.id));
-            if (n != Nivel.NINGUNO) { suma += n.ordinal(); cantidad++; }
-        }
-        return cantidad == 0 ? Nivel.NINGUNO : Nivel.values()[(int) Math.round(suma / (double) cantidad)];
+        return Magnitud.TEMP.nivel(Double.isFinite(punto[2]) ? punto[2] : null);
     }
 
     // --------------------------------------------------------------

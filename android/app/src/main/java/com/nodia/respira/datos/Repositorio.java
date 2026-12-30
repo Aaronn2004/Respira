@@ -121,7 +121,6 @@ public final class Repositorio {
     private final List<Zona> zonas = new ArrayList<>(DatosDemo.zonas());
     private MapaCalor calor = MapaCalor.VACIO;   // GET /mapa-calor, el mismo que pinta la web
     private boolean datosReales = false;
-    private final Map<String, Double> ultimosValores = new HashMap<>();
 
     // ---------- copia de lo del servidor ----------
     private String token;
@@ -144,6 +143,8 @@ public final class Repositorio {
     private final Map<String, Alerta> alertas = new LinkedHashMap<>();
     private final Map<String, Long> alertaAvisada = new HashMap<>();
     private boolean onboardingVisto;
+    private boolean huellaActiva;           // pedir la huella al abrir la app (solo en este móvil)
+    private boolean huellaPreguntada;       // ya se ofreció activarla con esta sesión
     private Recorrido recorrido;
     private AvisoDeAlerta avisoDeAlerta;
 
@@ -253,9 +254,15 @@ public final class Repositorio {
     // # Un fallo conserva el último mapa recibido (no se inventan datos).
     // # effects: consulta la API; notifica en el hilo principal.
     // --------------------------------------------------------------
+    private long solicitudCalor;
+
     private void actualizarCalor() {
+        // Las actualizaciones de zonas y estos callbacks se entregan en el hilo principal.
+        long solicitud = ++solicitudCalor;
         api.obtenerMapaCalor(m -> hiloPrincipal.post(() -> {
+            if (solicitud != solicitudCalor) return;
             synchronized (this) {
+                if (calor.mismosDatos(m)) return;
                 calor = m;
             }
             cambio();
@@ -323,6 +330,24 @@ public final class Repositorio {
     public void serie(String zonaId, Magnitud m, String periodo, ApiRespira.Listo<Serie> listo) {
         api.obtenerSerie(zonaId, m, periodo, d -> hiloPrincipal.post(() -> listo.ok(d)),
                 e -> hiloPrincipal.post(() -> listo.ok(null)));
+    }
+
+    public void detalleRecorrido(String consulta, ApiRespira.Listo<DetalleRecorrido> listo) {
+        String sesion = token();
+        api.pedir("GET", "/yo/recorrido?" + consulta, null, sesion, new ApiRespira.Respuesta() {
+            @Override public void ok(String cuerpo) {
+                try {
+                    DetalleRecorrido detalle = DetalleRecorrido.deJSON(new JSONObject(cuerpo));
+                    hiloPrincipal.post(() -> listo.ok(sesion != null && sesion.equals(token()) ? detalle : null));
+                } catch (JSONException e) {
+                    hiloPrincipal.post(() -> listo.ok(null));
+                }
+            }
+
+            @Override public void error(ApiRespira.Error e) {
+                hiloPrincipal.post(() -> listo.ok(null));
+            }
+        });
     }
 
     // --------------------------------------------------------------
@@ -473,28 +498,14 @@ public final class Repositorio {
         return n == Nivel.MEDIO || n == Nivel.ALTO;    // «medio»: medio o peor
     }
 
-    // Último valor recibido del sensor del recorrido (pantalla «Mi sensor»)
-    // --------------------------------------------------------------
-    // # effects: actualiza la caché persistente; notifica en el hilo principal.
-    // + magnitud: Text, valor: R
-    //       -->
-    //     anotarUltimoValor() -->
-    // --------------------------------------------------------------
-    public void anotarUltimoValor(String magnitud, double valor) {
+    public void anotarTemperatura(double valor) {
         synchronized (this) {
-            ultimosValores.put(magnitud, valor);
-            if (recorrido != null && recorrido.enCurso()) recorrido.medir(magnitud, valor);
+            if (recorrido == null || !recorrido.enCurso()) return;
+            recorrido.medir(valor);
         }
         cambio();
     }
 
-    // --------------------------------------------------------------
-    // + magnitud: Text
-    //       -->
-    //     ultimoValor() <--
-    //       <--
-    //   R | Ausente
-    // --------------------------------------------------------------
     // --------------------------------------------------------------
     // # Punto de la ruta de hoy (solo en este móvil; el mapa la dibuja para su dueño).
     // # effects: actualiza la caché persistente; notifica en el hilo principal.
@@ -519,10 +530,6 @@ public final class Repositorio {
         List<double[]> copia = new ArrayList<>();
         if (recorrido != null) for (double[] p : recorrido.ruta) copia.add(p.clone());
         return copia;
-    }
-
-    public synchronized Double ultimoValor(String magnitud) {
-        return ultimosValores.get(magnitud);
     }
 
     // --------------------------------------------------------------
@@ -907,6 +914,43 @@ public final class Repositorio {
     }
 
     // ==============================================================
+    // Entrar con huella (solo en este móvil; la huella la guarda Android)
+    // ==============================================================
+    // --------------------------------------------------------------
+    // +
+    //     huellaActiva() <--
+    //       <--
+    //   B
+    // --------------------------------------------------------------
+    public synchronized boolean huellaActiva() {
+        return huellaActiva && haySesion();
+    }
+
+    // --------------------------------------------------------------
+    // +
+    //     huellaPreguntada() <--
+    //       <--
+    //   B
+    // --------------------------------------------------------------
+    public synchronized boolean huellaPreguntada() {
+        return huellaPreguntada;
+    }
+
+    // --------------------------------------------------------------
+    // # effects: lee o escribe preferencias locales; notifica en el hilo principal.
+    // + activa: B
+    //       -->
+    //     activarHuella() -->
+    // --------------------------------------------------------------
+    public void activarHuella(boolean activa) {
+        synchronized (this) {
+            huellaActiva = activa;
+            huellaPreguntada = true;
+        }
+        cambio();
+    }
+
+    // ==============================================================
     // Sesión y cuenta (servidor)
     // ==============================================================
     // --------------------------------------------------------------
@@ -987,6 +1031,9 @@ public final class Repositorio {
             sensorPrestado = null;
             prestamoHasta = 0;
             mias.clear();
+            // La huella va unida a la sesión: con otra sesión se vuelve a ofrecer
+            huellaActiva = false;
+            huellaPreguntada = false;
         }
         cambio();
     }
@@ -1423,7 +1470,8 @@ public final class Repositorio {
         for (int i = 0; i < hist.length(); i++) {
             JSONObject m = hist.getJSONObject(i);
             String nota = m.isNull("razon") ? null : m.getString("razon");   // p. ej. canje caducado
-            c.historial.add(new Movimiento(fechaCorta(m.getString("fecha")), m.getInt("minutos"),
+            String fecha = m.getString("fecha");
+            c.historial.add(new Movimiento(fechaCorta(fecha), fecha, m.getInt("minutos"),
                     m.getInt("minutos_parque"), m.getInt("descartados"), m.getInt("puntos"),
                     m.isNull("canje") ? null : m.getString("canje"), nota,
                     ResumenRecorrido.deJSON(m.optJSONObject("recorrido"))));
@@ -1591,8 +1639,9 @@ public final class Repositorio {
     // --------------------------------------------------------------
     public void iniciarRecorrido(String codigo) {
         synchronized (this) {
-            recorrido = new Recorrido(codigo.trim().toUpperCase(Locale.ROOT), hora(new Date()));
-            ultimosValores.clear();
+            Date inicio = new Date();
+            recorrido = new Recorrido(codigo.trim().toUpperCase(Locale.ROOT), hora(inicio));
+            recorrido.inicioMs = inicio.getTime();
         }
         cambio();
         EnvioMediciones.obtener(contexto).reanudar();
@@ -1621,7 +1670,10 @@ public final class Repositorio {
         String codigo = null, t;
         synchronized (this) {
             if (recorrido != null) {
-                if (recorrido.enCurso()) codigo = recorrido.codigo;
+                if (recorrido.enCurso()) {
+                    codigo = recorrido.codigo;
+                    recorrido.finMs = System.currentTimeMillis();
+                }
                 recorrido.estado = Recorrido.TERMINADO;
             }
             t = token;
@@ -1989,7 +2041,8 @@ public final class Repositorio {
             if (cuenta != null) {
                 JSONArray h = new JSONArray();
                 for (Movimiento m : cuenta.historial) {
-                    h.put(new JSONObject().put("fecha", m.fecha).put("min", m.minutos).put("minParque", m.minutosParque)
+                    h.put(new JSONObject().put("fecha", m.fecha).put("fechaIso", m.fechaIso)
+                            .put("min", m.minutos).put("minParque", m.minutosParque)
                             .put("desc", m.descartados).put("pts", m.puntos)
                             .put("canje", m.canje == null ? JSONObject.NULL : m.canje)
                             .put("nota", m.nota == null ? JSONObject.NULL : m.nota)
@@ -2027,10 +2080,13 @@ public final class Repositorio {
             o.put("alertaAvisada", av);
             o.put("avisosPendientes", new JSONArray(avisosPendientes));
             o.put("onboarding", onboardingVisto);
+            o.put("huella", huellaActiva);
+            o.put("huellaPreguntada", huellaPreguntada);
             o.put("segPendiente", seguimientoPendiente);
             o.put("segFusionar", fusionarSeguimiento);
             if (recorrido != null) {
                 o.put("recorrido", new JSONObject().put("codigo", recorrido.codigo).put("inicio", recorrido.inicio)
+                        .put("inicioMs", recorrido.inicioMs).put("finMs", recorrido.finMs)
                         .put("estado", recorrido.estado).put("enviadas", recorrido.enviadas)
                         .put("pendientes", recorrido.pendientes)
                         .put("rechazadas", recorrido.rechazadas)
@@ -2062,7 +2118,8 @@ public final class Repositorio {
             JSONArray h = c.getJSONArray("historial");
             for (int i = 0; i < h.length(); i++) {
                 JSONObject m = h.getJSONObject(i);
-                cuenta.historial.add(new Movimiento(m.getString("fecha"), m.getInt("min"), m.getInt("minParque"),
+                cuenta.historial.add(new Movimiento(m.getString("fecha"), m.optString("fechaIso", null),
+                        m.getInt("min"), m.getInt("minParque"),
                         m.getInt("desc"), m.getInt("pts"), m.isNull("canje") ? null : m.getString("canje"),
                         m.isNull("nota") ? null : m.getString("nota"),
                         ResumenRecorrido.deJSON(m.optJSONObject("rec"))));
@@ -2108,6 +2165,8 @@ public final class Repositorio {
         if (o.has("recorrido")) {
             JSONObject r = o.getJSONObject("recorrido");
             recorrido = new Recorrido(r.getString("codigo"), r.getString("inicio"));
+            recorrido.inicioMs = r.optLong("inicioMs");
+            recorrido.finMs = r.optLong("finMs");
             recorrido.estado = r.getString("estado");
             recorrido.enviadas = r.getInt("enviadas");
             recorrido.pendientes = r.getInt("pendientes");
@@ -2117,10 +2176,11 @@ public final class Repositorio {
             JSONArray ruta = r.optJSONArray("ruta");
             for (int i = 0; ruta != null && i < ruta.length(); i++) {
                 JSONArray p = ruta.getJSONArray(i);
-                double[] punto = {p.getDouble(0), p.getDouble(1), Double.NaN, Double.NaN, Double.NaN};
-                for (int k = 2; k < punto.length && k < p.length(); k++) punto[k] = p.optDouble(k, Double.NaN);
-                recorrido.ruta.add(punto);
+                // Antes se guardaban [lat, lng, ozono, temperatura, ruido] o solo las coordenadas.
+                double temp = p.optDouble(p.length() >= 4 ? 3 : 2, Double.NaN);
+                recorrido.ruta.add(new double[]{p.getDouble(0), p.getDouble(1), temp});
             }
+            if (!recorrido.ruta.isEmpty()) recorrido.medir(recorrido.ruta.get(recorrido.ruta.size() - 1)[2]);
         }
     }
 
@@ -2145,6 +2205,8 @@ public final class Repositorio {
             alertas.put(alerta.clave(), alerta);
         }
         onboardingVisto = o.optBoolean("onboarding", false);
+        huellaActiva = o.optBoolean("huella", false);
+        huellaPreguntada = o.optBoolean("huellaPreguntada", false);
     }
 
     // Versión 1 (datos de demostración en el móvil): solo se conservan

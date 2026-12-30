@@ -20,7 +20,7 @@ import java.util.Map;
 
 // ==============================================================
 // Iniciar sesión (APP-10).
-// Sin huella: solo correo y contraseña.
+// Correo y contraseña; al entrar se ofrece activar la huella (Huella.ofrecer).
 // ==============================================================
 // --------------------------------------------------------------
 // class LoginActivity
@@ -35,6 +35,7 @@ public class LoginActivity extends AppCompatActivity {
     private TextInputLayout email, clave;
     private TextView errorGlobal;
     private MaterialButton entrar;
+    private boolean ofreciendoHuella = false;
 
     // --------------------------------------------------------------
     // # effects: actualiza la interfaz Android
@@ -127,7 +128,8 @@ public class LoginActivity extends AppCompatActivity {
     // --------------------------------------------------------------
     private void terminar(Usuario u) {
         Toast.makeText(this, "Hola, " + u.nombre, Toast.LENGTH_SHORT).show();
-        AccesoSesion.abrirPrincipal(this);
+        ofreciendoHuella = true;
+        Huella.ofrecer(this, () -> AccesoSesion.abrirPrincipal(this));
     }
 
     // --------------------------------------------------------------
@@ -138,6 +140,7 @@ public class LoginActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (repo.haySesion()) AccesoSesion.abrirPrincipal(this);
+        // Mientras se ofrece la huella, la ventana de Android pausa y reanuda esta pantalla
+        if (repo.haySesion() && !ofreciendoHuella) AccesoSesion.abrirPrincipal(this);
     }
 }

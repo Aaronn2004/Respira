@@ -230,13 +230,7 @@
             app:strokeColor="@color/linea"
             app:strokeWidth="1dp">
 
-            <TextView
-                android:id="@+id/leyenda"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:padding="10dp"
-                android:textColor="@color/tinta_2"
-                android:textSize="12sp" />
+            <include layout="@layout/controles_calor" />
         </com.google.android.material.card.MaterialCardView>
 
         <com.google.android.material.button.MaterialButton

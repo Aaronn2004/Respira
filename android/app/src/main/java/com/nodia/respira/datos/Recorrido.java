@@ -19,17 +19,17 @@ public class Recorrido {
 
     public final String codigo;
     public final String inicio;      // "10:42"
+    public long inicioMs;            // 0 en recorridos guardados antes del resumen detallado
+    public long finMs;
     public String estado;
     public int enviadas;
     public int pendientes;
     public int rechazadas;
     public String ultima;            // hora de la última medición
     public long ultimaMs;
-    // Ruta de hoy: [lat, lng, o3, temp, ruido] de cada medición enviada (NaN = sin dato aún).
-    // Solo se guarda en este móvil y nunca se publica. El mapa la pinta con el color de cada valor.
+    // Ruta privada de hoy: [lat, lng, temperatura] (NaN = sin dato aún).
     public final List<double[]> ruta = new ArrayList<>();
-    public static final String[] MAGNITUDES = {"o3", "temp", "ruido"};   // posiciones 2, 3 y 4 de cada punto
-    private final double[] ultimos = {Double.NaN, Double.NaN, Double.NaN};
+    private double ultimaTemperatura = Double.NaN;
     static final int MAX_PUNTOS = 2000;
     static final double PASO_MIN_M = 5;
 
@@ -62,30 +62,18 @@ public class Recorrido {
             double k = Math.cos(Math.toRadians(lat));
             if (Math.hypot((lat - u[0]) * 111320, (lng - u[1]) * 111320 * k) < PASO_MIN_M) return false;
         }
-        ruta.add(new double[]{lat, lng, ultimos[0], ultimos[1], ultimos[2]});
+        ruta.add(new double[]{lat, lng, ultimaTemperatura});
         return true;
     }
 
-    // --------------------------------------------------------------
-    // # Guarda la última lectura de cada magnitud: la llevan los puntos siguientes y,
-    // # si ya hay ruta, también el último punto (así el tramo se colorea en el momento).
-    // magnitud: Text, valor: R --> medir()
-    // --------------------------------------------------------------
-    public void medir(String magnitud, double valor) {
-        int i = java.util.Arrays.asList(MAGNITUDES).indexOf(magnitud);
-        if (i < 0 || !Double.isFinite(valor)) return;
-        ultimos[i] = valor;
-        if (!ruta.isEmpty()) ruta.get(ruta.size() - 1)[2 + i] = valor;
+    public void medir(double valor) {
+        if (!Double.isFinite(valor)) return;
+        ultimaTemperatura = valor;
+        if (!ruta.isEmpty()) ruta.get(ruta.size() - 1)[2] = valor;
     }
 
-    // --------------------------------------------------------------
-    // # Valor de una magnitud en un punto de la ruta (null si aún no había lectura).
-    // punto: [R], magnitud: Text --> valor() --> R | Ausente
-    // --------------------------------------------------------------
-    public static Double valor(double[] punto, String magnitud) {
-        int i = java.util.Arrays.asList(MAGNITUDES).indexOf(magnitud);
-        if (i < 0 || punto.length <= 2 + i || Double.isNaN(punto[2 + i])) return null;
-        return punto[2 + i];
+    public Double ultimaTemperatura() {
+        return Double.isNaN(ultimaTemperatura) ? null : ultimaTemperatura;
     }
 
     public boolean enCurso() {

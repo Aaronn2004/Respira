@@ -8,6 +8,7 @@ package com.nodia.respira.datos;
 public class Movimiento {
 
     public final String fecha;
+    public final String fechaIso;
     public final int minutos;
     public final int minutosParque;
     public final int descartados;
@@ -54,7 +55,13 @@ public class Movimiento {
     // --------------------------------------------------------------
     public Movimiento(String fecha, int minutos, int minutosParque, int descartados, int puntos, String canje, String nota,
                       ResumenRecorrido recorrido) {
+        this(fecha, null, minutos, minutosParque, descartados, puntos, canje, nota, recorrido);
+    }
+
+    public Movimiento(String fecha, String fechaIso, int minutos, int minutosParque, int descartados,
+                      int puntos, String canje, String nota, ResumenRecorrido recorrido) {
         this.fecha = fecha;
+        this.fechaIso = fechaIso;
         this.minutos = minutos;
         this.minutosParque = minutosParque;
         this.descartados = descartados;

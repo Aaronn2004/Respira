@@ -130,10 +130,8 @@ public class SensorFragment extends Pestana {
         LinearLayout datos = Ui.tarjeta(c);
         Ui.valor(datos, "Mediciones enviadas hoy", String.valueOf(r.enviadas));
         Ui.valor(datos, "Última enviada", r.ultima == null ? "—" : r.ultima);
-        for (Magnitud m : Magnitud.delNodo()) {      // el nodo no mide los gases
-            Double v = repo.ultimoValor(m.id);
-            Ui.valor(datos, m.nombre + " (último dato)", v == null ? "—" : m.formatear(v) + " " + m.unidad);
-        }
+        Double temperatura = r.ultimaTemperatura();
+        Ui.valor(datos, "Última temperatura", temperatura == null ? "—" : Magnitud.TEMP.formatear(temperatura) + " °C");
         Ui.valor(datos, "Minutos válidos hoy", hoy[0] + " (" + hoy[1] + " en parques)");
         Repositorio.Cuenta cuentaHoy = repo.cuenta();
         ResumenRecorrido rh = cuentaHoy == null ? null : cuentaHoy.hoyRecorrido;
@@ -156,12 +154,13 @@ public class SensorFragment extends Pestana {
         Ui.valor(pts, "Puntos de hoy (provisionales: se suman al acabar el día)", "~" + (cu == null ? 0 : cu.hoyPuntos));
 
         Ui.nota(c, "Mientras el recorrido está activo verás una notificación fija: Android lo exige para escuchar en segundo plano.");
-        Ui.nota(c, "En el mapa, la línea de color es tu ruta de hoy: solo se ve en este móvil y no se publica.");
+        Ui.nota(c, "La línea de tu ruta en el mapa cambia de color según la temperatura. Solo se ve en este móvil.");
         Ui.boton(c, "Terminar recorrido", Ui.BOTON_BORDE, v -> Ui.confirmar(requireContext(),
                 "¿Terminar el recorrido?", "El móvil dejará de escuchar al sensor. Los minutos de hoy se guardan.",
                 "Terminar", () -> {
                     ServicioEscuharBeacons.detener(requireContext());
                     repo.terminarRecorrido();
+                    ResumenRecorridoActivity.abrir(requireContext(), r);
                 }));
     }
 
@@ -181,6 +180,8 @@ public class SensorFragment extends Pestana {
                 ? "Recorrido terminado. Devuelve el sensor " + terminado.codigo + " antes del "
                         + ZonaActivity.hora(hasta, true) + " en cualquier punto de reparto."
                 : "Recorrido terminado.", Nivel.BAJO);
+        Ui.boton(c, "Ver resumen del recorrido", Ui.BOTON_LLENO,
+                v -> ResumenRecorridoActivity.abrir(requireContext(), terminado));
         LinearLayout card = Ui.tarjeta(c);
         Ui.etiqueta(card, "Resumen de hoy");
         if (rh == null || rh.vacio()) {
@@ -225,7 +226,8 @@ public class SensorFragment extends Pestana {
             }
             String sub = m.recorrido.linea() + "\n" + m.recorrido.inicio + " a " + m.recorrido.fin
                     + (m.recorrido.parques.isEmpty() ? "" : " · " + String.join(", ", m.recorrido.parques));
-            LinearLayout f = Ui.fila(lista, m.fecha, sub, null);
+            LinearLayout f = Ui.fila(lista, m.fecha, sub, m.fechaIso == null ? null
+                    : v -> ResumenRecorridoActivity.abrirDia(requireContext(), m.fechaIso));
             Ui.insignia(f, "+" + m.puntos, Nivel.BAJO);
             if (++n == 7) {
                 break;
@@ -327,7 +329,7 @@ public class SensorFragment extends Pestana {
         LinearLayout pasos = Ui.tarjeta(c);
         Ui.fila(pasos, "1 · Recoge el sensor", "En un punto de reparto, con tu ID de usuario.", null);
         Ui.fila(pasos, "2 · Escribe su código", "Lo lleva impreso en la carcasa: RSP- y 4 caracteres.", null);
-        Ui.fila(pasos, "3 · Pasea con el móvil", "El móvil oye al sensor y envía cada dato con su ubicación. Dentro de los parques cuenta doble.", null);
+        Ui.fila(pasos, "3 · Pasea con el móvil", "El móvil registra la temperatura y la ubicación de cada lectura. Dentro de los parques cuenta doble.", null);
         Ui.nota(c, "Tu recorrido no se publica: el mapa solo muestra medias por zona.");
         pintarRecorridosAnteriores(c);
     }

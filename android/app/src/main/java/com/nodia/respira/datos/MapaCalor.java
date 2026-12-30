@@ -60,6 +60,20 @@ public final class MapaCalor {
         this.celdas = Collections.unmodifiableList(celdas);
     }
 
+    // La API puede repetir el mismo lote en varios refrescos consecutivos.
+    boolean mismosDatos(MapaCalor otro) {
+        if (horas != otro.horas || simulado != otro.simulado || celdas.size() != otro.celdas.size()) return false;
+        for (int i = 0; i < celdas.size(); i++) {
+            Celda a = celdas.get(i);
+            Celda b = otro.celdas.get(i);
+            if (a.lat != b.lat || a.lng != b.lng || a.n != b.n
+                    || !java.util.Objects.equals(a.temp, b.temp) || !java.util.Objects.equals(a.o3, b.o3)
+                    || !java.util.Objects.equals(a.ruido, b.ruido) || !java.util.Objects.equals(a.no2, b.no2)
+                    || !java.util.Objects.equals(a.so2, b.so2) || !java.util.Objects.equals(a.co, b.co)) return false;
+        }
+        return true;
+    }
+
     // --------------------------------------------------------------
     // json: Text --> deJSON() --> MapaCalor | ErrorDatos
     // --------------------------------------------------------------
