@@ -400,7 +400,7 @@ const SENSORES_DEMO_ACTIVOS=SENS.filter(s=>s.est==='activo'||s.est==='prestado')
  * codigo: Text --> byCode() --> Datos | Ausente
  * -------------------------------------------------------------- */
 const byCode=c=>SENS.find(s=>s.code===c);
-let LOANS=[{code:'RSP-4F7K',user:'U-48213',ini:'2 nov 09:12',fin:null,punto:'Biblioteca Central'},{code:'RSP-2B9Q',user:'U-11902',ini:'1 nov 10:05',fin:null,punto:'Centro Cívico Norte'},{code:'RSP-7H3M',user:'U-48213',ini:'31 oct 17:40',fin:'1 nov 09:02',punto:'Biblioteca Central',estDev:'Correcto'}];
+let LOANS=[{code:'RSP-4F7K',user:'U-48213',ini:'2 nov 09:12',lim:'12 nov 09:12',fin:null,punto:'Biblioteca Central'},{code:'RSP-2B9Q',user:'U-11902',ini:'1 nov 10:05',lim:'11 nov 10:05',fin:null,punto:'Centro Cívico Norte'},{code:'RSP-7H3M',user:'U-48213',ini:'31 oct 17:40',lim:'10 nov 17:40',fin:'1 nov 09:02',punto:'Biblioteca Central',estDev:'Correcto'},{code:'RSP-X3QR',user:'U-30577',ini:'20 oct 11:30',lim:'30 oct 11:30',fin:'28 oct 18:15',punto:'Centro Cívico Norte',estDev:'Defectuoso'},{code:'RSP-4F7K',user:'U-30577',ini:'18 oct 10:00',lim:'28 oct 10:00',fin:'27 oct 19:40',punto:'Biblioteca Central',estDev:'Correcto'}];
 const REGLAS_DEMO={min:5,mult:2,max:100};
 let RULES={...REGLAS_DEMO};
 const REGALOS_DEMO=[{id:'g1',n:'Bolsa de tela',c:100,stock:0},{id:'g2',n:'Gorra Respira',c:150,stock:12},{id:'g3',n:'Cantimplora',c:250,stock:8},{id:'g4',n:'Mochila del ayuntamiento',c:600,stock:3}];
@@ -429,7 +429,7 @@ const ROL={admin:'Administración',tecnico:'Técnico',reparto:'Punto de reparto'
 
 /* ---------- estado y rutas ---------- */
 const S={tabIni:'o3',iniVisto:false,layer:'zonas',mag:'gen',sel:null,q:'',hist:{id:ZONAS[0].id,mag:'o3',per:'24h',desde:'',hasta:''},cmp:{a:ZONAS[0].id,b:ZONAS[1].id,mag:'o3',per:'24h'},avf:0,avt:'todos',avSel:null,
- user:null,f:{},e:{},modal:null,edit:null,fT:'todos',fE:'todos',fQ:'',canje:null};
+ user:null,f:{},e:{},modal:null,edit:null,fT:'todos',fE:'todos',fQ:'',sT:'todos',sE:'todos',sQ:'',sO:'codigo',canje:null};
 const PUB=['inicio','mapa','comunidad','historial','comparar','como-funciona','privacidad'];
 const PAN=['panel','panel-sensores','panel-editar','panel-prestamos','panel-puntos','panel-regalos','panel-trabajadores'];
 const ACCESS={admin:PAN,tecnico:['panel','panel-sensores','panel-editar','panel-prestamos'],reparto:['panel-prestamos','panel-regalos'],trabajador:[]};
@@ -2003,19 +2003,78 @@ function vFlota(){
  * # effects: lee el inventario y sus filtros.
  * vSensores() --> Html
  * -------------------------------------------------------------- */
+/* --------------------------------------------------------------
+ * # Préstamos de un sensor, del más reciente al más antiguo.
+ * codigo: Text --> prestamosDe() --> [Datos]
+ * -------------------------------------------------------------- */
+const prestamosDe=code=>LOANS.filter(l=>l.code===code).map((l,i)=>[l,i]).sort((a,b)=>((b[0].iniMs||0)-(a[0].iniMs||0))||a[1]-b[1]).map(x=>x[0]);
+/* --------------------------------------------------------------
+ * id: Text --> vecino() --> Html   (ID y nombre de usuario de la app)
+ * -------------------------------------------------------------- */
+const vecino=id=>{if(!id)return '—';const u=APPUSERS.find(x=>x.id===id);return `<b>${esc(id)}</b>${u?` · ${esc(u.n)}`:''}`};
+/* --------------------------------------------------------------
+ * prestamo: Datos --> plazoTexto() --> Html   (días que quedan o de retraso)
+ * -------------------------------------------------------------- */
+function plazoTexto(l,fuera){
+ if(l.limMs!=null&&Number.isFinite(l.limMs)){const d=Math.ceil((l.limMs-Date.now())/864e5);
+  return d<0?`<span class="badge b-alto">Fuera de plazo · ${-d} ${-d===1?'día':'días'}</span>`:`<span class="hint">Quedan ${d} ${d===1?'día':'días'}</span>`}
+ return fuera?'<span class="badge b-alto">Fuera de plazo</span>':'';
+}
+
+/* --------------------------------------------------------------
+ * # effects: lee el inventario, los préstamos y los filtros de Sensores.
+ * vSensores() --> Html
+ * -------------------------------------------------------------- */
 function vSensores(){
  const admin=S.user.r==='admin';
- const filas=SENS.map(s=>[
-  `<b>${panelDato(s.code)}</b>`,s.mags.map(m=>MAG[m]?.ab).filter(Boolean).join(' · '),TIPOS[s.tipo],
-  portador(s)+(s.est==='mant'&&s.motivo?`<p class="hint panel-apunte">${esc(s.motivo)}</p>`:''),
-  stCell(s),panelAcciones(panelAccion('Editar','editar',s.code,s.code),
-   admin?panelAccion('Dar de baja','baja',s.code,s.code,true,s.est==='prestado'):''),
- ]);
+ const fuera=new Set(pendDev().map(l=>l.code));
+ const abierto=code=>LOANS.find(l=>l.code===code&&!l.fin);
+ const ESTADOS={todos:['Todos',()=>true],prestado:['Prestados',s=>s.est==='prestado'],disponible:['Disponibles',s=>s.est==='disponible'],
+  activo:['En servicio',s=>s.est==='activo'],mant:['Mantenimiento',s=>s.est==='mant'],fuera:['Fuera de plazo',s=>fuera.has(s.code)],sindatos:['Sin datos en 24 h',sinDatos]};
+ if(!ESTADOS[S.sE])S.sE='todos';
+ const q=S.sQ.trim().toLowerCase();
+ const texto=s=>{const l=abierto(s.code),u=APPUSERS.find(x=>x.id===s.user);
+  const quienes=prestamosDe(s.code).flatMap(h=>[h.user,APPUSERS.find(x=>x.id===h.user)?.n,h.punto]);   // también quién lo llevó antes
+  return [s.code,s.asig,s.user,u&&u.n,l&&l.punto,TIPOS[s.tipo],...s.mags.map(m=>MAG[m]?.n),...quienes].filter(Boolean).join(' ').toLowerCase()};
+ const ORDEN={codigo:['Código',(a,b)=>a.code.localeCompare(b.code)],
+  ult:['Último dato, más reciente',(a,b)=>(a.ult??1e9)-(b.ult??1e9)],
+  prestamo:['Préstamo más antiguo',(a,b)=>((abierto(a.code)?.iniMs??(abierto(a.code)?0:Infinity))-(abierto(b.code)?.iniMs??(abierto(b.code)?0:Infinity)))||a.code.localeCompare(b.code)]};
+ if(!ORDEN[S.sO])S.sO='codigo';
+ const visibles=SENS.filter(s=>(S.sT==='todos'||s.tipo===S.sT)&&ESTADOS[S.sE][1](s)&&(!q||texto(s).includes(q))).sort(ORDEN[S.sO][1]);
+ const cuenta=f=>SENS.filter(f).length;
+ const chips=(rotulo,act,valor,opciones)=>`<div class="panel-filtro"><span>${rotulo}</span><div class="chips" role="group" aria-label="${rotulo}">
+  ${opciones.map(([id,nombre,n])=>`<button type="button" class="chip" data-act="${act}" data-arg="${id}" aria-pressed="${id===valor}">${nombre}${n!=null?` <span class="hint">${n}</span>`:''}</button>`).join('')}</div></div>`;
+ const filas=visibles.map(s=>{
+  const l=abierto(s.code),hist=prestamosDe(s.code),nAbiertos=hist.filter(h=>!h.fin).length;
+  const prestamo=s.tipo!=='vol'?'<span class="hint">No se presta</span>'
+   :l?`${nAbiertos>1?`<span class="badge b-alto">Incoherencia: ${nAbiertos} préstamos abiertos. Un sensor solo puede estar prestado a una persona; revisa el historial.</span><br>`:''}${vecino(l.user)}<p class="hint panel-apunte">Desde ${esc(l.ini)}${l.lim?` · hasta ${esc(l.lim)}`:''}</p><p class="hint panel-apunte">Recogido en ${esc(l.punto||'—')}</p>${plazoTexto(l,fuera.has(s.code))}`
+   :'<span class="hint">En el punto de reparto</span>';
+  const historial=s.tipo!=='vol'?'':hist.length?`<details class="sens-hist"><summary>${hist.length} ${hist.length===1?'préstamo':'préstamos'}</summary><ul>${hist.map(h=>`<li>${vecino(h.user)}<br><span class="hint">${esc(h.ini)} → ${h.fin?esc(h.fin):'en curso'} · ${esc(h.punto||'—')}${h.fin&&h.estDev?` · ${esc(h.estDev)}`:''}</span></li>`).join('')}</ul></details>`:'<p class="hint panel-apunte">Sin préstamos todavía</p>';
+  const dato=(s.ult==null?'<span class="hint">Nunca</span>':hace(s.ult))+(sinDatos(s)?' <span class="badge b-medio">Sin datos</span>':'')
+   +(s.bat!=null?`<p class="hint panel-apunte">Batería ${s.bat} %${s.bat<25?' <span class="badge b-medio">Baja</span>':''}</p>`:'');
+  return [
+   `<b>${panelDato(s.code)}</b><p class="hint panel-apunte">${s.mags.map(m=>MAG[m]?.ab).filter(Boolean).join(' · ')}</p>`,
+   `${TIPOS[s.tipo]}${s.tipo!=='vol'&&s.asig?`<p class="hint panel-apunte">${esc(s.asig)}</p>`:''}`,
+   prestamo+historial,
+   dato,
+   stCell(s)+(s.est==='mant'&&s.motivo?`<p class="hint panel-apunte">${esc(s.motivo)}</p>`:''),
+   panelAcciones(panelAccion('Editar','editar',s.code,s.code),admin?panelAccion('Dar de baja','baja',s.code,s.code,true,s.est==='prestado'):''),
+  ]});
+ const filtrado=S.sT!=='todos'||S.sE!=='todos'||q;
  return pshell('panel-sensores',`
-  ${panelTitulo('Sensores','Alta, asignación y mantenimiento'+(admin?' de la flota.':'.'),
+  ${panelTitulo('Sensores','Alta, asignación, préstamos y mantenimiento'+(admin?' de la flota.':'.'),
    '<button type="button" class="btn" data-act="editar">Nuevo sensor</button>')}
-  ${panelTabla('Inventario de sensores',['Código','Magnitudes','Portador','Asignación','Estado','Acciones'],filas,'Todavía no hay sensores registrados.')}
-  <p class="panel-nota">${admin?'Para dar de baja un sensor prestado, registra antes su devolución.':'Dar de baja un sensor solo puede hacerlo Administración.'}</p>`);
+  <div class="panel-filtros">
+   <div class="field panel-buscar"><label for="s-q">Buscar</label>
+    <input class="input" type="search" id="s-q" data-bind="sQ" data-live="1" value="${esc(S.sQ)}" placeholder="Código, vecino (actual o anterior), servicio o punto"></div>
+   ${chips('Estado','sE',S.sE,Object.entries(ESTADOS).map(([k,[n,f]])=>[k,n,k==='todos'?null:cuenta(f)]))}
+   ${chips('Portador','sT',S.sT,[['todos','Todos',null],...Object.entries(TIPOS).map(([k,n])=>[k,n,cuenta(x=>x.tipo===k)])])}
+   <div class="field panel-buscar"><label for="s-o">Ordenar por</label>
+    <select class="input" id="s-o" data-bind="sO" data-rr="1">${Object.entries(ORDEN).map(([k,[n]])=>`<option value="${k}"${S.sO===k?' selected':''}>${n}</option>`).join('')}</select></div>
+   ${filtrado?'<button type="button" class="btn ghost" data-act="sLimpiar">Quitar filtros</button>':''}
+  </div>
+  ${panelTabla(filtrado?`${visibles.length} de ${SENS.length} sensores`:'Inventario de sensores',['Sensor','Portador','Préstamo','Último dato','Estado','Acciones'],filas,filtrado?'Ningún sensor cumple estos filtros.':'Todavía no hay sensores registrados.')}
+  <p class="panel-nota">${admin?'Para dar de baja un sensor prestado, registra antes su devolución.':'Dar de baja un sensor solo puede hacerlo Administración.'} El historial de cada sensor dice quién lo llevó, cuándo, dónde lo recogió y cómo se devolvió.</p>`);
 }
 
 /* --------------------------------------------------------------
@@ -2680,7 +2739,7 @@ const A={
   *     -->
   *         fT() --x
   * -------------------------------------------------------------- */
- fT:a=>{S.fT=a;render()}, /* --------------------------------------------------------------
+ fT:a=>{S.fT=a;render()}, sT:a=>{S.sT=a;render()}, sE:a=>{S.sE=S.sE===a&&a!=='todos'?'todos':a;render()}, sLimpiar:()=>{S.sT='todos';S.sE='todos';S.sQ='';S.sO='codigo';render()}, /* --------------------------------------------------------------
   * # effects: actualiza el filtro de estado del sensor.
   * -   estado: Text
   *     -->
