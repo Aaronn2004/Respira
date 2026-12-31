@@ -25,6 +25,7 @@ require_once __DIR__ . '/../logica/Flota.php';
 require_once __DIR__ . '/../logica/Simulador.php';
 require_once __DIR__ . '/recuperacion.php';
 require_once __DIR__ . '/enlaces.php';
+require_once __DIR__ . '/verificaciones.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -104,6 +105,7 @@ function config(): array {
             responder(500, ['error' => 'No se pudo conectar con la base de datos']);
         }
     }
+    $c['verificacion_url_web'] = $dsn ? getenv('RESPIRA_VERIFICACION_URL_WEB') : ($c['url_web'] ?? null);
     if (empty($c['url_web'])) {
         // /respira/api/index.php --> https://dominio/respira/web/
         $base = dirname(dirname($_SERVER['SCRIPT_NAME'] ?? '/api/index.php'));
@@ -142,7 +144,7 @@ function config(): array {
 // # effects: abre una conexión SMTP.
 // smtp: {host?, puerto?, usuario, clave, nombre?}, para: Text, asunto: Text, texto: Text --> enviarSmtp() --> B
 // --------------------------------------------------------------
-function enviarSmtp(array $smtp, string $para, string $asunto, string $texto): bool {
+function enviarSmtp(array $smtp, string $para, string $asunto, string $texto, string $html = ''): bool {
     try {
         $puerto = (int) ($smtp['puerto'] ?? 587);
         $emisor = new CorreoRecuperacionSmtp([
@@ -152,7 +154,7 @@ function enviarSmtp(array $smtp, string $para, string $asunto, string $texto): b
             'clave' => str_replace(' ', '', (string) ($smtp['clave'] ?? '')),
             'nombre' => $smtp['nombre'] ?? 'Respira',
         ]);
-        $ok = $emisor($para, $asunto, $texto);
+        $ok = $emisor($para, $asunto, $texto, $html);
     } catch (Throwable $e) {
         $ok = false;
     }
@@ -178,6 +180,10 @@ try {
         atenderRecuperacion($ruta, $metodo);
     }
     $cfg = config();
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+    if (($p[0] ?? '') === 'verificaciones') {
+        atenderVerificacion($cfg, $ruta, $metodo, $ip);
+    }
     $bd = $cfg['pdo'];
     $pre = $cfg['prefijo'] ?? '';
     $logica = new Logica($bd, $pre);
@@ -266,8 +272,15 @@ try {
         responder(200, ['ok' => true]);
     }
     if ($metodo === 'POST' && $ruta === '/usuarios') {
-        responder(201, $cuentas->registrar((string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
-            $c['clave'] ?? '', !empty($c['acepta'])));
+        $u = $cuentas->registrar((string) ($c['nombre'] ?? ''), (string) ($c['email'] ?? ''),
+            $c['clave'] ?? '', !empty($c['acepta']));
+        try {
+            $enviado = servicioVerificacion($cfg)->enviarInicial($u['id'], $ip);
+        } catch (Throwable $e) {
+            error_log('[Respira] Fallo en el envío de verificación (' . get_class($e) . ')');
+            $enviado = false;
+        }
+        responder(201, ['estado' => 'pendiente_verificacion', 'correo_enviado' => $enviado]);
     }
     // Enlace del correo de alta para que el trabajador cambie su contraseña
     if ($n === 2 && $r === 'enlaces' && in_array($p[1], ['validar', 'restablecer'], true)) {
@@ -418,6 +431,8 @@ try {
     responder(400, ['error' => $e->getMessage(), 'campo' => $e->campo]);
 } catch (NoAutorizadoException $e) {
     responder(401, ['error' => $e->getMessage(), 'quedan' => $e->quedan]);
+} catch (CorreoPendienteException $e) {
+    responder(403, ['error' => $e->getMessage(), 'codigo' => 'CORREO_PENDIENTE']);
 } catch (ProhibidoException $e) {
     responder(403, ['error' => $e->getMessage()]);
 } catch (NoEncontradoException $e) {
@@ -425,8 +440,8 @@ try {
 } catch (DemasiadasException $e) {
     responder(429, ['error' => $e->getMessage()]);
 } catch (Throwable $e) {
-    if (in_array($p[0] ?? '', ['recuperaciones', 'enlaces'], true)) {
-        error_log('[Respira] Fallo interno de recuperación (' . get_class($e) . ')');
+    if (in_array($p[0] ?? '', ['recuperaciones', 'enlaces', 'verificaciones', 'usuarios', 'sesiones'], true)) {
+        error_log('[Respira] Fallo interno de cuentas (' . get_class($e) . ')');
     } else {
         error_log('[Respira] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
     }

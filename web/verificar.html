@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Respira · Verificación de correo</title>
+  <script src="js/verificacion.js?v=1"></script>
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css?v=6">
+  <link rel="stylesheet" href="css/contenido-ux.css?v=7">
+  <script src="js/config.js?v=2" defer></script>
+</head>
+<body>
+  <header class="tv tvh">
+    <nav class="tv-nav" aria-label="Principal">
+      <a class="tv-marca" href="./#inicio" aria-label="Respira, inicio"><img src="img/favicon.svg" alt="" width="26" height="26">Respira</a>
+    </nav>
+  </header>
+  <main class="contenido-pagina wrap clave-pagina" id="verificacion">
+    <div class="contenido-cabecera">
+      <h1 id="verificacion-titulo" tabindex="-1">Confirma tu correo electrónico</h1>
+    </div>
+    <div class="card clave-tarjeta" aria-labelledby="verificacion-titulo">
+      <div class="clave-estado" role="status">
+        <p id="verificacion-estado">Pulsa el botón para verificar tu cuenta de Respira.</p>
+      </div>
+      <button id="verificacion-confirmar" class="btn clave-guardar" type="button" hidden>Confirmar correo</button>
+      <noscript>Activa JavaScript y vuelve a abrir el enlace original del correo.</noscript>
+    </div>
+  </main>
+</body>
+</html>

@@ -16,7 +16,7 @@ import java.net.URI;
 // # Ausente representa la ausencia lógica (null en el código).
 // # ValorJson = Ausente | B | R | Text | [ValorJson] | Map[Text, ValorJson].
 // # ObjetoJson = Map[Text, ValorJson].
-// # ErrorApi = { codigo: Z, mensaje: Text, campos: Map[Text, Text] }.
+// # ErrorApi = { codigo: Z, codigoNegocio: Text | Ausente, mensaje: Text, campos: Map[Text, Text] }.
 // # T representa el tipo lógico de resultado acordado por quien llama.
 // # ErrorDatos = { detalle: Text }; fallo al leer o interpretar datos.
 
@@ -54,22 +54,28 @@ public class ApiRespira {
     // los errores de cada campo del formulario
     public static class Error {
         public final int codigo;            // HTTP; -1 = sin conexión
+        public final String codigoNegocio;
         public final String mensaje;
         public final Map<String, String> campos;
         public final Integer quedan;        // intentos de inicio de sesión que quedan
         public final long hasta;
 
         // --------------------------------------------------------------
-        // - codigo: Z, mensaje: Text, campos: Map[Text, Text], quedan: Z | Ausente, hasta: Z
+        // - codigo: Z, mensaje: Text, campos: Map[Text, Text], quedan: Z | Ausente, hasta: Z, codigoNegocio: Text | Ausente
         //       -->
         //     Error() -->
         // --------------------------------------------------------------
-        Error(int codigo, String mensaje, Map<String, String> campos, Integer quedan, long hasta) {
+        Error(int codigo, String mensaje, Map<String, String> campos, Integer quedan, long hasta, String codigoNegocio) {
             this.hasta = hasta;
             this.codigo = codigo;
+            this.codigoNegocio = codigoNegocio;
             this.mensaje = mensaje;
             this.campos = campos;
             this.quedan = quedan;
+        }
+
+        public boolean correoPendiente() {
+            return codigo == 403 && "CORREO_PENDIENTE".equals(codigoNegocio);
         }
     }
 
@@ -155,6 +161,25 @@ public class ApiRespira {
                 });
     }
 
+    /** Operaciones públicas que llevan credenciales, sin redirecciones ni sesión previa. */
+    void postAcceso(String ruta, JSONObject cuerpo, int esperado, Respuesta respuesta) {
+        if (!destinoRecuperacionValido(base, BuildConfig.DEBUG)) {
+            respuesta.error(error(503, ""));
+            return;
+        }
+        peticionario.postPublico(base + ruta, cuerpo.toString(), (codigo, texto, retryAfter) -> {
+            if (codigo == esperado) respuesta.ok(texto);
+            else if (codigo >= 200 && codigo < 300) respuesta.error(errorContrato());
+            else respuesta.error(error(codigo, texto));
+        });
+    }
+
+    static Error errorContrato() {
+        return new Error(500, "El servidor no es compatible con esta versión de Respira. "
+                + "Contacta con el equipo de Respira antes de repetir la solicitud.",
+                java.util.Collections.emptyMap(), null, 0, null);
+    }
+
     // --------------------------------------------------------------
     // - codigo: Z, cuerpo: Text
     //       -->
@@ -163,15 +188,20 @@ public class ApiRespira {
     //   ErrorApi
     // --------------------------------------------------------------
     static Error error(int codigo, String cuerpo) {
-        if (codigo == -1) {
-            return new Error(-1, SIN_CONEXION, new HashMap<>(), null, 0);
+        if (codigo == -1 || codigo == -2) {
+            String mensaje = codigo == -1 ? SIN_CONEXION
+                    : "La respuesta ha tardado demasiado. Comprueba el correo antes de volver a intentarlo.";
+            return new Error(codigo, mensaje, new HashMap<>(), null, 0, null);
         }
         Map<String, String> campos = new HashMap<>();
         String mensaje = "El servidor ha respondido con un error (" + codigo + "). Inténtalo más tarde.";
         Integer quedan = null;
+        String codigoNegocio = null;
         long hasta = 0;
         try {
             JSONObject o = new JSONObject(cuerpo);
+            Object negocio = o.opt("codigo");
+            if (negocio instanceof String) codigoNegocio = (String) negocio;
             hasta = momento(o, "hasta");
             if (o.has("error")) {
                 mensaje = o.getString("error");
@@ -193,7 +223,7 @@ public class ApiRespira {
         } catch (Exception ignorada) {
             // respuesta que no es JSON (p. ej. una página de error del hosting)
         }
-        return new Error(codigo, mensaje, campos, quedan, hasta);
+        return new Error(codigo, mensaje, campos, quedan, hasta, codigoNegocio);
     }
 
     // --------------------------------------------------------------

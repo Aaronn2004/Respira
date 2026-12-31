@@ -13,6 +13,25 @@ function comandoPHPPrueba(): array {
     return array_merge($cmd, ['-d', 'zend.exception_ignore_args=1']);
 }
 
+function trabajadorAutenticacion(array $datos): array {
+    $cmd = array_merge(comandoPHPPrueba(), [__DIR__ . '/recuperacion_worker.php']);
+    $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos);
+    if (!is_resource($p)) { throw new Exception('No se pudo iniciar el trabajador'); }
+    try {
+        stream_set_timeout($tubos[1], 10);
+        fwrite($tubos[0], json_encode($datos, JSON_THROW_ON_ERROR) . "\n");
+        igual('LISTO', trim(fgets($tubos[1]) ?: 'sin respuesta'));
+        fwrite($tubos[0], "continuar\n");
+        igual('EJECUTANDO', trim(fgets($tubos[1]) ?: 'sin respuesta'));
+        return [$p, $tubos];
+    } catch (Throwable $e) {
+        foreach ($tubos as $tubo) { fclose($tubo); }
+        proc_terminate($p);
+        proc_close($p);
+        throw $e;
+    }
+}
+
 function iniciarServidorPrueba(string $dsn, array $extras = []): array {
     if (strpos($dsn, 'sqlite:') !== 0) {
         throw new RuntimeException('Este servidor de pruebas solo admite SQLite aislado.');
@@ -28,7 +47,8 @@ function iniciarServidorPrueba(string $dsn, array $extras = []): array {
     // Fuerza aislamiento incluso si el entorno del desarrollador tiene variables de producción.
     $env = array_merge(getenv(), ['RESPIRA_DSN' => $dsn, 'RESPIRA_PREFIJO' => '', 'RESPIRA_SIMULACION' => '0',
         'RESPIRA_RECUPERACION_MODO' => '', 'RESPIRA_RECUPERACION_CONFIG' => '', 'RESPIRA_RECUPERACION_ACTIVA' => '',
-        'RESPIRA_CORREO_ARCHIVO' => $nulo, 'RESPIRA_ENLACES_LIMITES_DIR' => directorioRecuperacionPrueba()], $extras);
+        'RESPIRA_CORREO_ARCHIVO' => $nulo, 'RESPIRA_VERIFICACION_URL_WEB' => '',
+        'RESPIRA_ENLACES_LIMITES_DIR' => directorioRecuperacionPrueba()], $extras);
     $proceso = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $nulo, 'w'], 2 => ['file', $nulo, 'w']], $pipes, null, $env);
     if (!is_resource($proceso)) {
         throw new RuntimeException('No se pudo iniciar PHP local.');

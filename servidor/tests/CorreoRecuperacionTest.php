@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../logica/ConfiguracionRecuperacion.php';
+require_once __DIR__ . '/../logica/PlantillaCorreoVerificacion.php';
 require_once __DIR__ . '/bd_prueba.php';
 require_once __DIR__ . '/mini_test.php';
 require_once __DIR__ . '/proceso_prueba.php';
@@ -85,6 +86,17 @@ prueba('alta: texto plano y SMTPS 465 mediante el mismo adaptador, sin sockets',
     igual('ssl', $mail->SMTPSecure);
     igual(465, $mail->Port);
     cierto($mail->SMTPOptions['ssl']['verify_peer'] && $mail->cerrado);
+});
+prueba('verificación: PHPMailer prepara HTML y texto alternativo con el enlace propio', function () {
+    $mail = new MailerCapturado(true);
+    $emisor = new CorreoRecuperacionSmtp(smtpFicticio(), static fn() => $mail);
+    $enlace = 'https://example.test/respira/web/verificar.html#enlace-de-prueba';
+    $m = PlantillaCorreoVerificacion::crear($enlace);
+    cierto($emisor('persona@example.test', $m['asunto'], $m['texto'], $m['html']));
+    igual('Confirma tu correo electrónico en Respira', $mail->Subject);
+    cierto(str_contains($mail->AltBody, $enlace) && str_contains($mail->Body, 'href="' . $enlace . '"'));
+    cierto(str_contains($mail->getSentMIMEMessage(), 'multipart/alternative'));
+    cierto($mail->SMTPOptions['ssl']['verify_peer'] && $mail->SMTPOptions['ssl']['verify_peer_name']);
 });
 prueba('SMTP incompleto, inseguro, cabeceras inyectadas y timeout inválido se rechazan antes del envío', function () {
     $base = smtpFicticio();

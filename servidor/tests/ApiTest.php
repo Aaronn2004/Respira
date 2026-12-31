@@ -20,6 +20,7 @@ $bdp = crearBDPrueba('sqlite:' . $fichero);
 crearUsuario($bdp, 'U-48213', 'vecino', 'lucia@correo.es', 'Respira2026', ['nombre' => 'lucia']);
 crearUsuario($bdp, 'A-0001', 'admin', 'admin@ayto.es', 'Admin2026!', ['nombre' => 'Ana García']);
 crearUsuario($bdp, 'A-0003', 'reparto', 'reparto@ayto.es', 'Reparto2026!', ['nombre' => 'Marta Ruiz']);
+crearUsuario($bdp, 'U-48214', 'vecino', 'otro@example.test', 'Bici2026xy');
 $bdp = null;
 $correo = tempnam(sys_get_temp_dir(), 'respira_correo_');
 
@@ -191,7 +192,7 @@ try {
     prueba('POST /usuarios: registro 201; errores por campo 400', function () {
         [$c, $j] = pedir('POST', '/usuarios', ['nombre' => 'marcos', 'email' => 'marcos@correo.es', 'clave' => 'Bici2026xy', 'acepta' => true]);
         igual(201, $c);
-        cierto(strlen($j['token']) === 64, 'token');
+        igual(['estado' => 'pendiente_verificacion', 'correo_enviado' => false], $j);
         [$c, $j] = pedir('POST', '/usuarios', ['nombre' => 'marcos', 'email' => 'x', 'clave' => '1', 'acepta' => false]);
         igual([400, ['nombre', 'email', 'clave', 'acepta']], [$c, array_keys($j['errores'])]);
     });
@@ -256,7 +257,8 @@ try {
         igual(false, $l[0]['mia'], 'sin sesión no es mía');
         [$c, $e] = pedir('PUT', '/percepciones/' . $p['id'], ['tipo' => 'aire', 'nivel' => 3], $TOK['lucia']);
         igual([200, 'aire'], [$c, $e['tipo']]);
-        [, $r] = pedir('POST', '/sesiones', ['email' => 'marcos@correo.es', 'clave' => 'Bici2026xy']);
+        [$c, $r] = pedir('POST', '/sesiones', ['email' => 'otro@example.test', 'clave' => 'Bici2026xy']);
+        igual(201, $c, 'otra cuenta habilitada');
         igual(403, pedir('DELETE', '/percepciones/' . $p['id'], null, $r['token'])[0], 'de otra persona');
         igual(200, pedir('POST', '/percepciones/' . $p['id'], null, $TOK['lucia'], ['X-HTTP-Method-Override' => 'DELETE'])[0], 'override');
         igual(0, count(pedir('GET', '/percepciones')[1]));

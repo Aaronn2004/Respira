@@ -68,6 +68,7 @@ class NoAutorizadoException extends Exception {        // 401: sin sesión o cre
 }
 // Exception <--- ProhibidoException
 class ProhibidoException extends Exception { }            // 403: con sesión, pero sin permiso
+class CorreoPendienteException extends ProhibidoException { } // 403: vecino pendiente después de autenticar
 // Exception <--- NoEncontradoException
 class NoEncontradoException extends Exception { }         // 404
 // DatosNoValidosException <--- ConflictoException

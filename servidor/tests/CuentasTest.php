@@ -57,15 +57,17 @@ prueba('contraseña nueva: límites de caracteres y bytes, ASCII, correo y NUL',
     }
 });
 
-prueba('registro: crea un vecino U-XXXXX, con hash y la sesión abierta', function () {
+prueba('registro: crea un vecino U-XXXXX con hash y correo pendiente, sin sesión', function () {
     [$bd, $c] = nuevas();
     $r = $c->registrar('marcos', 'Marcos@Correo.es', 'Bici2026xy', true);
-    cierto((bool) preg_match('/^U-\d{5}$/', $r['usuario']['id']), 'id');
-    igual('vecino', $r['usuario']['rol']);
-    igual('marcos@correo.es', $r['usuario']['email'], 'email en minúsculas');
-    $hash = $bd->query("SELECT clave_hash FROM usuario WHERE email = 'marcos@correo.es'")->fetchColumn();
-    cierto($hash !== 'Bici2026xy' && password_verify('Bici2026xy', $hash), 'hash');
-    igual($r['usuario']['id'], $c->usuarioDeSesion($r['token'])['id'], 'sesión');
+    cierto((bool) preg_match('/^U-\d{5}$/', $r['id']), 'id');
+    igual('vecino', $r['rol']);
+    igual('marcos@correo.es', $r['email'], 'email en minúsculas');
+    $u = $c->usuarioPorId($r['id']);
+    cierto($u['clave_hash'] !== 'Bici2026xy' && password_verify('Bici2026xy', $u['clave_hash']), 'hash');
+    igual($u['alta'], $u['correo_pendiente_desde']);
+    igual(0, (int) $bd->query('SELECT COUNT(*) FROM token')->fetchColumn(), 'sin sesión');
+    lanza(CorreoPendienteException::class, fn() => $c->iniciarSesion($r['email'], 'Bici2026xy', 'app'));
 });
 
 prueba('registro: errores por campo (repetidos, formato, términos)', function () {

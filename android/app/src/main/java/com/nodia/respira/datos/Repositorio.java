@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import com.nodia.respira.ble.EnvioMediciones;
@@ -25,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 // # Ausente representa la ausencia lógica (null en el código).
 // # ValorJson = Ausente | B | R | Text | [ValorJson] | Map[Text, ValorJson].
@@ -114,6 +117,7 @@ public final class Repositorio {
     private final List<JSONObject> avisosPendientes = new ArrayList<>();
     private boolean enviandoAvisos;
     private final Handler hiloPrincipal = new Handler(Looper.getMainLooper());
+    private final Map<String, Long> esperaVerificacion = new HashMap<>();
     private final List<Runnable> observadores = new ArrayList<>();
     private final ApiRespira api = new ApiRespira();
 
@@ -1050,7 +1054,7 @@ public final class Repositorio {
                 u.optString("rol", Usuario.VECINO));
     }
 
-    // Respuesta de POST /sesiones o /usuarios: {token, usuario}
+    // Respuesta de POST /sesiones: {token, usuario}
     // --------------------------------------------------------------
     // # Prepara la fusión de favoritos locales al abrir la sesión.
     // # effects: consulta o actualiza la API.
@@ -1084,14 +1088,15 @@ public final class Repositorio {
     //       <--
     //   Usuario | ErrorApi
     // --------------------------------------------------------------
-    public void iniciarSesion(String email, String clave, Hecho<Usuario> hecho) {
+    public void iniciarSesion(String email, String clave, BooleanSupplier vigente,
+                              ApiRespira.Listo<Usuario> hecho, Consumer<ApiRespira.Error> fallo) {
         JSONObject c = new JSONObject();
         try {
             c.put("email", email.trim()).put("clave", clave).put("cliente", "app");
         } catch (JSONException ignorada) {
             // no pasa con textos
         }
-        api.pedir("POST", "/sesiones", c, null, new ApiRespira.Respuesta() {
+        api.postAcceso("/sesiones", c, 201, new ApiRespira.Respuesta() {
             // --------------------------------------------------------------
             // # effects: actualiza la caché persistente; notifica en el hilo principal.
             // + cuerpo: Text
@@ -1100,46 +1105,52 @@ public final class Repositorio {
             // --------------------------------------------------------------
             @Override
             public void ok(String cuerpo) {
-                try {
-                    enPrincipal(hecho, abrirSesion(cuerpo));
-                    cambio();
-                } catch (JSONException e) {
-                    errorEnPrincipal(hecho, ApiRespira.error(500, ""));
-                }
+                hiloPrincipal.post(() -> {
+                    if (!vigente.getAsBoolean()) return;
+                    try {
+                        Usuario u = abrirSesion(cuerpo);
+                        cambio();
+                        hecho.ok(u);
+                    } catch (JSONException e) {
+                        fallo.accept(ApiRespira.error(500, ""));
+                    }
+                });
             }
 
             // --------------------------------------------------------------
-            // # effects: consulta el reloj; actualiza la caché persistente; notifica en el hilo principal.
+            // # effects: devuelve el error de acceso a la pantalla vigente.
             // + e: ErrorApi
             //       -->
             //     error() -->
             // --------------------------------------------------------------
             @Override
             public void error(ApiRespira.Error e) {
-                errorEnPrincipal(hecho, e);
+                hiloPrincipal.post(() -> {
+                    if (vigente.getAsBoolean()) fallo.accept(e);
+                });
             }
         });
     }
 
     // --------------------------------------------------------------
     // # Errores por campo: nombre, email, clave, acepta
-    // # effects: consulta o actualiza la API; actualiza la caché persistente; notifica en el hilo principal.
+    // # effects: solicita el alta y notifica en el hilo principal sin abrir sesión.
     // + nombre: Text, email: Text, clave: Text, acepta: B
     //       -->
     //     registrar() -->
     //       <--
-    //   Usuario | ErrorApi
+    //   ResultadoRegistro | ErrorApi
     // --------------------------------------------------------------
-    public void registrar(String nombre, String email, String clave, boolean acepta, Hecho<Usuario> hecho) {
+    public void registrar(String nombre, String email, String clave, boolean acepta, Hecho<ResultadoRegistro> hecho) {
         JSONObject c = new JSONObject();
         try {
             c.put("nombre", nombre.trim()).put("email", email.trim()).put("clave", clave).put("acepta", acepta);
         } catch (JSONException ignorada) {
             // no pasa con textos
         }
-        api.pedir("POST", "/usuarios", c, null, new ApiRespira.Respuesta() {
+        api.postAcceso("/usuarios", c, 201, new ApiRespira.Respuesta() {
             // --------------------------------------------------------------
-            // # effects: actualiza la caché persistente; notifica en el hilo principal.
+            // # effects: valida el contrato y notifica el alta en el hilo principal.
             // + cuerpo: Text
             //       -->
             //     ok() -->
@@ -1147,10 +1158,13 @@ public final class Repositorio {
             @Override
             public void ok(String cuerpo) {
                 try {
-                    enPrincipal(hecho, abrirSesion(cuerpo));
-                    cambio();
+                    ResultadoRegistro alta = ResultadoRegistro.deJson(cuerpo);
+                    hiloPrincipal.post(() -> {
+                        iniciarEsperaVerificacion(email);
+                        hecho.ok(alta);
+                    });
                 } catch (JSONException e) {
-                    errorEnPrincipal(hecho, ApiRespira.error(500, ""));
+                    error(ApiRespira.errorContrato());
                 }
             }
 
@@ -1162,7 +1176,46 @@ public final class Repositorio {
             // --------------------------------------------------------------
             @Override
             public void error(ApiRespira.Error e) {
-                errorEnPrincipal(hecho, e);
+                hiloPrincipal.post(() -> hecho.error(e.mensaje, e.campos));
+            }
+        });
+    }
+
+    /** Enfriamiento local en memoria. Los límites definitivos se aplican en PHP. */
+    public long esperaReenvioMs(String email) {
+        return Math.max(0, esperaVerificacion.getOrDefault(email.trim().toLowerCase(Locale.ROOT), 0L)
+                - SystemClock.elapsedRealtime());
+    }
+
+    private void iniciarEsperaVerificacion(String email) {
+        long ahora = SystemClock.elapsedRealtime();
+        esperaVerificacion.values().removeIf(fin -> fin <= ahora);
+        esperaVerificacion.put(email.trim().toLowerCase(Locale.ROOT), ahora + 60_000L);
+    }
+
+    public void reenviarVerificacion(String email, String clave, Runnable recibido, Consumer<ApiRespira.Error> fallo) {
+        JSONObject c = new JSONObject();
+        try {
+            c.put("email", email.trim()).put("clave", clave);
+        } catch (JSONException imposible) {
+            throw new IllegalStateException(imposible);
+        }
+        iniciarEsperaVerificacion(email);
+        api.postAcceso("/verificaciones/reenviar", c, 202, new ApiRespira.Respuesta() {
+            @Override
+            public void ok(String cuerpo) {
+                try {
+                    if ("solicitud_recibida".equals(new JSONObject(cuerpo).opt("estado"))) {
+                        hiloPrincipal.post(recibido);
+                        return;
+                    }
+                } catch (JSONException ignorada) { }
+                error(ApiRespira.errorContrato());
+            }
+
+            @Override
+            public void error(ApiRespira.Error e) {
+                hiloPrincipal.post(() -> fallo.accept(e));
             }
         });
     }

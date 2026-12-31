@@ -53,9 +53,9 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- @@TABLAS:INICIO
 -- Reglas del diseño:
 --   - Todo campo que apunta a otra tabla es una FOREIGN KEY.
---   - Ningún campo admite NULL salvo tres, que se vacían a propósito al
---     borrar una cuenta (RGPD) o cuando nadie lleva el sensor:
---     medicion.portador_id, prestamo.usuario_id y canje.usuario_id.
+--   - Las referencias opcionales se vacían al borrar una cuenta (RGPD)
+--     o cuando nadie lleva el sensor: portador, préstamo y canje.
+--   - usuario.correo_pendiente_desde es NULL para cuentas existentes o confirmadas.
 -- ==============================================================
 -- 1. MAPA Y SENSORES
 -- ==============================================================
@@ -135,6 +135,7 @@ CREATE TABLE usuario (
   email       VARCHAR(120) NOT NULL,
   clave_hash  VARCHAR(255) NOT NULL COMMENT 'bcrypt (password_hash)',
   alta        DATETIME(3)  NOT NULL,
+  correo_pendiente_desde DATETIME(3) NULL DEFAULT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY usuario_email (email),
   KEY usuario_nombre (nombre),
@@ -153,15 +154,16 @@ CREATE TABLE empleado (
   CONSTRAINT empleado_ayuntamiento_fk FOREIGN KEY (ayuntamiento_id) REFERENCES ayuntamiento (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Sesiones abiertas y enlaces de «he olvidado mi contrasena». Solo se guarda
+-- Sesiones abiertas y enlaces de recuperación y verificación. Solo se guarda
 -- el HASH (sha256): quien lea la BD no puede usarlos.
 --   app        sesion de la app (90 dias)
 --   web        sesion del panel (12 h)
 --   recuperar  enlace para crear una contrasena nueva (1 h); se borra al usarlo
+--   verificar  enlace de confirmación de correo (24 h); se borra al confirmar
 CREATE TABLE token (
   token_hash  CHAR(64)    NOT NULL,
   usuario_id  VARCHAR(8)  NOT NULL,
-  tipo        ENUM('app','web','recuperar') NOT NULL,
+  tipo        ENUM('app','web','recuperar','verificar') NOT NULL,
   caduca      DATETIME(3) NOT NULL,
   PRIMARY KEY (token_hash),
   KEY token_usuario (usuario_id, tipo),

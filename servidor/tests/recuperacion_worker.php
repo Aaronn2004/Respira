@@ -1,6 +1,7 @@
 <?php
 // Solo proceso CLI hijo. Entrada sensible por stdin, nunca por argumentos ni stdout.
 require_once __DIR__ . '/../logica/Recuperacion.php';
+require_once __DIR__ . '/../logica/VerificacionCorreo.php';
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 final class PDOConBarrera extends PDO {
     public $barrera = '';
@@ -40,6 +41,9 @@ try {
         $c->iniciarSesion('persona@example.test', 'Anterior2026!', 'app');
     } elseif ($d['accion'] === 'alta') {
         $c->usarEnlace($d['token'], 'NuevaSegura2027!');
+    } elseif ($d['accion'] === 'verificar') {
+        $v = new VerificacionCorreo($bd, '', $d['dir'], null, static fn() => false, $reloj);
+        $v->confirmar($d['token'], 'ip-concurrencia');
     } else {
         $r->restablecer($d['token'], 'NuevaSegura2027!', 'NuevaSegura2027!', 'ip-concurrencia');
     }

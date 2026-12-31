@@ -9,6 +9,7 @@ servidor/
 ├── logica/Base.php          errores del dominio, fechas, ayudas de SQL
 ├── logica/Logica.php        mediciones, zonas, series, sensores (público)
 ├── logica/Cuentas.php       registro, sesiones, enlaces, alta de trabajadores
+├── logica/VerificacionCorreo.php emisión, confirmación y reenvío del correo de vecinos
 ├── logica/Puntos.php        puntos de cada día (puntos_dia), saldo, regalos, canjes; reglas fijas
 ├── logica/Comunidad.php     percepciones de los vecinos
 ├── logica/Flota.php         sensores del panel, préstamos, devoluciones, sensor de la app
@@ -45,10 +46,20 @@ Base: `https://ablabla.upv.edu.es/respira/api/index.php` (si en tu Plesk falla l
 
 | Método y ruta | Qué hace |
 |---|---|
-| `POST /sesiones` `{email, clave, cliente: app\|web}` | Inicia sesión → `{token, usuario}`. 401 correo o contraseña mal, 403 cliente equivocado |
+| `POST /sesiones` `{email, clave, cliente: app\|web}` | 201 → `{token, usuario}`. 401 credenciales incorrectas. 403 permiso del cliente o `codigo: CORREO_PENDIENTE` con credenciales correctas |
 | `DELETE /sesiones` | Cierra la sesión |
-| `POST /usuarios` `{nombre, email, clave, acepta}` | Registro de vecinos (app). 400 con `errores` por campo |
+| `POST /usuarios` `{nombre, email, clave, acepta}` | 201 → `{"estado":"pendiente_verificacion","correo_enviado":true}`. Si falla el envío, `correo_enviado` es `false` y la cuenta sigue pendiente. 400 con `errores` por campo |
+| `POST /verificaciones` `{token}` | 200 → `{"ok":true}` y confirma el correo. 400 si falta el token, no es válido, caducó o ya se usó. No abre sesión |
+| `POST /verificaciones/reenviar` `{email, clave}` | 202 → `{"estado":"solicitud_recibida"}`. Misma respuesta para credenciales incorrectas, cuenta no pendiente, límite de cuenta o fallo de envío. 400 si faltan campos de texto |
 | `GET /enlaces/{token}` · `POST /enlaces/{token}` `{clave}` | Enlace del correo de alta de un trabajador: ver si es válido (`estado`: valido, caducado o no_valido) y cambiar la contraseña. Caduca a las 48 h y solo sirve una vez (404 usado, 409 caducado). Cierra las sesiones abiertas |
+
+### Verificación de correo de vecinos (S04-T02)
+
+- Para actualizar una instalación MariaDB existente, hacer una copia de seguridad y aplicar [la migración aditiva](../servidor/bd/actualizar_s04_t02.sql) antes de actualizar la API. Ajustar los nombres de las tablas si la instalación usa prefijo. En SQLite existente basta con añadir la columna de `usuario`; el tipo de token ya es `TEXT` en el conversor de pruebas.
+- Configurar explícitamente `url_web` con HTTPS y el subdirectorio de despliegue, `smtp` y `enlaces_limites_dir` fuera del directorio público. En QA SQLite se usa `RESPIRA_VERIFICACION_URL_WEB` de loopback y un archivo de captura privado que ya exista indicado por `RESPIRA_CORREO_ARCHIVO`.
+- Los enlaces caducan a las 24 horas. Confirmar limpia todos los enlaces de verificación del vecino. Un reenvío que falla conserva el anterior si sigue vigente. La recuperación de contraseña mantiene el correo pendiente y revoca las sesiones y enlaces de contraseña.
+- Límite local por servidor. Por IP se admiten hasta 12 solicitudes de reenvío y 30 confirmaciones cada 15 minutos. El envío inicial admite hasta 12 por IP cada 15 minutos. El límite por cuenta es de un intento cada 60 segundos y cinco por hora contando el envío inicial. Las rutas de verificación devuelven 405 para otros métodos, 429 al superar el límite de IP y 503 si falta el almacén privado.
+- [La página de verificación](../web/verificar.html) retira el fragmento de la URL y envía el token en el cuerpo de un `POST` al pulsar «Confirmar correo». Coordinar el despliegue con la actualización de Android, cuya versión anterior espera una sesión en la respuesta al registro.
 
 **Mi cuenta (app, con sesión)**
 

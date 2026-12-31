@@ -212,11 +212,10 @@ class Cuentas extends Base {
                 $id = 'U-' . random_int(10000, 99999);
             } while ($this->usuarioPorId($id));
             // sin aceptar las condiciones no se llega aquí: «alta» es también el momento en que las aceptó
-            $this->ejecutar("INSERT INTO {$this->p}usuario (id, rol, nombre, email, clave_hash, alta)
-                VALUES (?, 'vecino', ?, ?, ?, ?)",
-                [$id, $n, $m, $hash, self::fechaBD($ahora)]);
-            $u = $this->usuarioPorId($id);
-            return ['token' => $this->abrirSesion($u, 'app'), 'usuario' => $this->perfil($u)];
+            $fecha = self::fechaBD($ahora);
+            $this->ejecutar("INSERT INTO {$this->p}usuario (id, rol, nombre, email, clave_hash, alta, correo_pendiente_desde)
+                VALUES (?, 'vecino', ?, ?, ?, ?, ?)", [$id, $n, $m, $hash, $fecha, $fecha]);
+            return $this->perfil($this->usuarioPorId($id));
         }, function () use ($n, $m) {
             $e = [];
             if ($this->fila("SELECT id FROM {$this->p}usuario WHERE rol = 'vecino' AND LOWER(nombre) = ?", [strtolower($n)])) {
@@ -274,6 +273,9 @@ class Cuentas extends Base {
                 throw new NoAutorizadoException($mensaje);
             }
             $this->validarCliente($u, $cliente);
+            if ($u['rol'] === 'vecino' && $u['correo_pendiente_desde'] !== null) {
+                throw new CorreoPendienteException('Debes verificar tu correo electrónico.');
+            }
             return ['token' => $this->abrirSesion($u, $cliente), 'usuario' => $this->perfil($u)];
         });
     }

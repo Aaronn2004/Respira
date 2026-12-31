@@ -45,6 +45,56 @@ function tokenDeMensaje(object $s, int $i = 0): string {
     return $m[1];
 }
 require __DIR__ . '/recuperacion_concurrencia.php';
+require __DIR__ . '/verificacion_concurrencia.php';
+prueba('InnoDB: dos procesos concurrentes consumen un enlace de verificación una sola vez', function () use ($maria, $dsn) {
+    comprobarConfirmacionConcurrente($maria, $dsn, directorioRecuperacionPrueba());
+});
+prueba('MariaDB: migración de tablas prefijadas antiguas conserva usuarios, sesiones, índices y FK', function () use ($maria, $tablas) {
+    $reescribir = static fn(string $sql) => preg_replace('/\b(usuario|token|token_usuario_fk)\b/', 'previo_$1', $sql);
+    foreach ($tablas as [$ddl, $nombre]) {
+        if ($nombre === 'usuario') {
+            $maria->exec($reescribir(preg_replace('/^  correo_pendiente_desde .*\R/m', '', $ddl)));
+        } elseif ($nombre === 'token') {
+            $maria->exec($reescribir(str_replace(",'verificar'", '', $ddl)));
+        }
+    }
+    $ahora = 1800000000000;
+    $reloj = static fn() => $ahora;
+    $anterior = 'U-20001';
+    $maria->prepare("INSERT INTO previo_usuario (id, rol, nombre, email, clave_hash, alta) VALUES (?, 'vecino', ?, ?, ?, ?)")
+        ->execute([$anterior, 'existente', 'previa@example.test', password_hash('Vieja123', PASSWORD_DEFAULT), Base::fechaBD($ahora)]);
+    $tokenApp = bin2hex(random_bytes(32));
+    foreach (['app', 'web', 'recuperar'] as $tipo) {
+        $token = $tipo === 'app' ? $tokenApp : bin2hex(random_bytes(32));
+        $maria->prepare('INSERT INTO previo_token VALUES (?, ?, ?, ?)')
+            ->execute([Cuentas::hashToken($token), $anterior, $tipo, Base::fechaBD($ahora + Base::HORA_MS)]);
+    }
+    $migracion = preg_replace('/^--.*$/m', '', file_get_contents(__DIR__ . '/../bd/actualizar_s04_t02.sql'));
+    foreach (explode(';', trim($migracion)) as $ddl) {
+        if (trim($ddl) !== '') { $maria->exec($reescribir($ddl)); }
+    }
+    igual(['app', 'web', 'recuperar'], $maria->query('SELECT tipo FROM previo_token ORDER BY tipo')->fetchAll(PDO::FETCH_COLUMN));
+    $c = new Cuentas($maria, 'previo_', $reloj);
+    igual($anterior, $c->usuarioDeSesion($tokenApp)['id']);
+    igual(null, $c->usuarioPorId($anterior)['correo_pendiente_desde']);
+    igual($anterior, $c->iniciarSesion('previa@example.test', 'Vieja123', 'app')['usuario']['id']);
+    $indices = $maria->query("SHOW INDEX FROM previo_token WHERE Key_name = 'token_usuario'")->fetchAll(PDO::FETCH_ASSOC);
+    igual(['usuario_id', 'tipo'], array_column($indices, 'Column_name'));
+    $nuevo = $c->registrar('nuevo', 'nuevo@example.test', 'Validacion2026!', true);
+    lanza(CorreoPendienteException::class, fn() => $c->iniciarSesion($nuevo['email'], 'Validacion2026!', 'app'));
+    $v = new VerificacionCorreo($maria, 'previo_', directorioRecuperacionPrueba(), 'https://example.test/web',
+        function ($para, $asunto, $texto) use (&$confirmar): bool {
+            $confirmar = tokenVerificacion($texto);
+            return true;
+        }, $reloj);
+    cierto($v->enviarInicial($nuevo['id'], 'ip'));
+    $v->confirmar($confirmar, 'ip');
+    igual($nuevo['id'], $c->iniciarSesion($nuevo['email'], 'Validacion2026!', 'app')['usuario']['id']);
+    $maria->prepare('DELETE FROM previo_usuario WHERE id = ?')->execute([$anterior]);
+    $restantes = $maria->prepare('SELECT COUNT(*) FROM previo_token WHERE usuario_id = ?');
+    $restantes->execute([$anterior]);
+    igual(0, (int) $restantes->fetchColumn(), 'conserva el borrado en cascada');
+});
 foreach ([Restablecimiento::ALTA, Restablecimiento::RECUPERACION] as $proposito) {
     prueba('InnoDB rollback al revocar: ' . $proposito, function () use ($proposito) {
         [$bd, $r, $s, $c] = escenarioRecuperacion('trabajador');

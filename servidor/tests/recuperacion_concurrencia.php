@@ -1,16 +1,4 @@
 <?php
-function trabajadorRecuperacion(array $datos): array {
-    $cmd = array_merge(comandoPHPPrueba(), [__DIR__ . '/recuperacion_worker.php']);
-    $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $tubos);
-    if (!is_resource($p)) { throw new Exception('No se pudo iniciar el trabajador'); }
-    stream_set_timeout($tubos[1], 10);
-    fwrite($tubos[0], json_encode($datos) . "\n");
-    igual('LISTO', trim(fgets($tubos[1]) ?: 'sin respuesta'));
-    fwrite($tubos[0], "continuar\n");
-    igual('EJECUTANDO', trim(fgets($tubos[1]) ?: 'sin respuesta'));
-    return [$p, $tubos];
-}
-
 foreach (['mismo token', 'dos tokens', 'login primero', 'reset primero',
     'alta: mismo token', 'alta: dos tokens', 'alta: login primero', 'alta: reset primero',
     'alta: frente a recuperacion', 'alta: despues de recuperacion',
@@ -52,10 +40,10 @@ foreach (['mismo token', 'dos tokens', 'login primero', 'reset primero',
         }
         $trabajadores = [];
         try {
-            $trabajadores[] = trabajadorRecuperacion($primero);
+            $trabajadores[] = trabajadorAutenticacion($primero);
             [$p1, $t1] = $trabajadores[0];
             igual('BLOQUEADO', trim(fgets($t1[1]) ?: 'sin barrera'));
-            $trabajadores[] = trabajadorRecuperacion($segundo);
+            $trabajadores[] = trabajadorAutenticacion($segundo);
             [$p2, $t2] = $trabajadores[1];
             usleep(100000);
             cierto(proc_get_status($p2)['running'], 'segunda operación espera el bloqueo');

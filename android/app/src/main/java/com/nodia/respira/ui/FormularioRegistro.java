@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 /** Validación de presentación para claves nuevas. PHP vuelve a validar el registro. */
 final class FormularioRegistro {
     enum ErrorClave { VACIA, CORTA, LARGA, NUL, SIN_LETRA_O_DIGITO, CONTIENE_USUARIO }
+    enum ErrorConfirmacion { VACIA, DISTINTA }
 
     private static final Pattern LETRA_ASCII = Pattern.compile("[A-Za-z]");
     private static final Pattern DIGITO_ASCII = Pattern.compile("[0-9]");
@@ -29,6 +30,11 @@ final class FormularioRegistro {
             return ErrorClave.CONTIENE_USUARIO;
         }
         return null;
+    }
+
+    static ErrorConfirmacion validarConfirmacion(String clave, String confirmacion) {
+        if (confirmacion.isEmpty()) return ErrorConfirmacion.VACIA;
+        return clave.equals(confirmacion) ? null : ErrorConfirmacion.DISTINTA;
     }
 
     private static String minusculasAscii(String texto) {

@@ -1,6 +1,7 @@
 package com.nodia.respira.ui;
 
 import com.nodia.respira.ui.FormularioRegistro.ErrorClave;
+import com.nodia.respira.ui.FormularioRegistro.ErrorConfirmacion;
 
 import org.junit.Test;
 
@@ -9,6 +10,33 @@ import static org.junit.Assert.assertNull;
 
 public class FormularioRegistroTest {
     private static final String CORREO = "persona@example.test";
+
+    @Test public void aceptaUnaConfirmacionExacta() {
+        assertNull(FormularioRegistro.validarConfirmacion("abcd123456", "abcd123456"));
+    }
+
+    @Test public void distingueConfirmacionVaciaYDistinta() {
+        assertEquals(ErrorConfirmacion.VACIA, FormularioRegistro.validarConfirmacion("abcd123456", ""));
+        assertEquals(ErrorConfirmacion.DISTINTA, FormularioRegistro.validarConfirmacion("abcd123456", "abcd123457"));
+    }
+
+    @Test public void exigeCoincidenciaDeMayusculasYEspacios() {
+        assertEquals(ErrorConfirmacion.DISTINTA, FormularioRegistro.validarConfirmacion("Abcd123456", "abcd123456"));
+        assertEquals(ErrorConfirmacion.DISTINTA, FormularioRegistro.validarConfirmacion(" abcd1234 ", "abcd1234 "));
+        assertEquals(ErrorConfirmacion.DISTINTA, FormularioRegistro.validarConfirmacion(" abcd1234 ", " abcd1234"));
+        assertNull(FormularioRegistro.validarConfirmacion(" abcd 1234 ", " abcd 1234 "));
+    }
+
+    @Test public void comparaUnicodeSinNormalizar() {
+        assertNull(FormularioRegistro.validarConfirmacion("café😀123456", "café😀123456"));
+        assertEquals(ErrorConfirmacion.DISTINTA, FormularioRegistro.validarConfirmacion("café123456", "cafe\u0301123456"));
+    }
+
+    @Test public void detectaQueYaNoCoincideAlCambiarLaPrimeraClave() {
+        String confirmacion = "abcd123456";
+        assertNull(FormularioRegistro.validarConfirmacion("abcd123456", confirmacion));
+        assertEquals(ErrorConfirmacion.DISTINTA, FormularioRegistro.validarConfirmacion("abcd123457", confirmacion));
+    }
 
     @Test public void aceptaAmbasCajasPorSeparadoSinSimbolosObligatorios() {
         assertNull(FormularioRegistro.validarClave("abcd123456", CORREO));

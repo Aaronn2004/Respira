@@ -75,7 +75,8 @@ final class Restablecimiento extends Base {
             }
             $this->ejecutar("UPDATE {$this->p}usuario SET clave_hash = ? WHERE id = ?",
                 [password_hash($clave, PASSWORD_DEFAULT), $u['id']]);
-            $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ?", [$u['id']]);
+            // Una contraseña nueva no confirma el correo ni cambia la vigencia de su enlace.
+            $this->ejecutar("DELETE FROM {$this->p}token WHERE usuario_id = ? AND tipo IN ('app', 'web', 'recuperar')", [$u['id']]);
             return ['email' => $u['email']];
         });
     }
